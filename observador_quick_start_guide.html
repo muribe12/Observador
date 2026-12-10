@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Guía rápida del Observador de Gasto Público para ciudadanía, periodistas, auditoría e instituciones.">
+  <title>Observador de Gasto Público - Quick Start Guide</title>
+  <style>
+    :root {
+      --bg: #eef4fb;
+      --surface: #ffffff;
+      --surface-alt: #e7f1fb;
+      --ink: #1b2a33;
+      --ink-soft: #3f5d70;
+      --blue: #0a63b7;
+      --teal: #0d7fa8;
+      --line: #c3d5e7;
+      --focus: #005fb8;
+      --shadow: 0 8px 24px rgba(10, 64, 120, 0.1);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --max: 1120px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI Variable", "Segoe UI", Tahoma, Geneva, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 18%, rgba(10, 99, 183, 0.15), transparent 42%),
+        radial-gradient(circle at 88% 0%, rgba(13, 127, 168, 0.14), transparent 36%),
+        linear-gradient(180deg, #f6faff 0%, #edf4fb 100%);
+      line-height: 1.55;
+    }
+
+    a {
+      color: var(--blue);
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+      border-radius: 8px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: 12px;
+      top: -60px;
+      background: var(--focus);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      z-index: 1000;
+      text-decoration: none;
+      transition: top 0.2s ease;
+    }
+
+    .skip-link:focus {
+      top: 12px;
+    }
+
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 999;
+      background: rgba(244, 250, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .nav-wrap {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: 0.2px;
+      color: var(--ink);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .menu-toggle {
+      display: none;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      padding: 8px 10px;
+      cursor: pointer;
+      font: inherit;
+    }
+
+    .nav-links {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .nav-links a {
+      display: inline-block;
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-decoration: none;
+      color: var(--ink-soft);
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .nav-links a:hover,
+    .nav-links a.active {
+      background: var(--surface-alt);
+      color: var(--blue);
+    }
+
+    main {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 22px 16px 44px;
+    }
+
+    section {
+      margin-top: 22px;
+      scroll-margin-top: 92px;
+    }
+
+    .hero {
+      background: linear-gradient(140deg, #ffffff 0%, #e4f0fb 100%);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 34px 26px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      right: -78px;
+      top: -78px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(10, 99, 183, 0.26) 0%, rgba(10, 99, 183, 0) 70%);
+      pointer-events: none;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      line-height: 1.22;
+    }
+
+    h1 {
+      font-size: clamp(1.7rem, 2.7vw, 2.5rem);
+      color: #0a3f73;
+      margin-bottom: 10px;
+      max-width: 26ch;
+    }
+
+    .subtitle {
+      margin: 0 0 8px;
+      color: #0c5b7b;
+      font-size: clamp(1rem, 1.6vw, 1.18rem);
+      font-weight: 600;
+    }
+
+    .lead {
+      margin: 0;
+      color: var(--ink-soft);
+      max-width: 68ch;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 24px;
+    }
+
+    .card h2 {
+      margin-bottom: 10px;
+      font-size: clamp(1.3rem, 2vw, 1.65rem);
+      color: #0b4676;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--ink-soft);
+      max-width: 75ch;
+    }
+
+    .benefits {
+      margin-top: 12px;
+      padding-left: 20px;
+      color: var(--ink);
+    }
+
+    .benefits li {
+      margin-bottom: 8px;
+      padding-left: 2px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .mini-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      min-height: 160px;
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(10, 42, 66, 0.05);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .mini-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 22px rgba(10, 42, 66, 0.09);
+    }
+
+    .icon {
+      width: 34px;
+      height: 34px;
+      color: var(--teal);
+      flex: 0 0 auto;
+    }
+
+    .mini-card h3 {
+      font-size: 1.02rem;
+      color: #11588f;
+      margin: 0;
+    }
+
+    .mini-card p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 0.95rem;
+    }
+
+    .faq-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    details {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #f5f9ff;
+      padding: 10px 12px;
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #0d4f82;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::before {
+      content: "+";
+      width: 18px;
+      height: 18px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--surface-alt);
+      color: var(--blue);
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    details[open] summary::before {
+      content: "-";
+    }
+
+    details p {
+      margin: 9px 0 2px 26px;
+      color: var(--ink-soft);
+    }
+
+    .footer-note {
+      color: #2f5570;
+      font-size: 0.92rem;
+      margin-top: 14px;
+    }
+
+    @media (max-width: 960px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 760px) {
+      .nav-wrap {
+        flex-wrap: wrap;
+      }
+
+      .menu-toggle {
+        display: inline-block;
+      }
+
+      .nav-links {
+        display: none;
+        width: 100%;
+        padding-top: 8px;
+      }
+
+      .nav-links.open {
+        display: flex;
+      }
+
+      .nav-links li {
+        width: 100%;
+      }
+
+      .nav-links a {
+        width: 100%;
+      }
+
+      .hero,
+      .card {
+        padding: 20px;
+      }
+
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      .mini-card {
+        transition: none;
+      }
+    }
+
+    @media print {
+      body {
+        background: #fff;
+        color: #000;
+        font-size: 12pt;
+      }
+
+      .top-nav,
+      .menu-toggle {
+        display: none;
+      }
+
+      main {
+        max-width: 100%;
+        padding: 0;
+      }
+
+      .hero,
+      .card,
+      .mini-card,
+      details {
+        box-shadow: none;
+        border-color: #bbb;
+        background: #fff;
+        break-inside: avoid;
+      }
+
+      .grid {
+        gap: 8px;
+      }
+
+      a {
+        color: #000;
+        text-decoration: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#contenido" class="skip-link">Saltar al contenido principal</a>
+
+  <header class="top-nav" aria-label="Navegación principal">
+    <div class="nav-wrap">
+      <a href="#inicio" class="brand">Observador de Gasto Público</a>
+      <button class="menu-toggle" aria-expanded="false" aria-controls="menu" aria-label="Abrir o cerrar menú">Menú</button>
+      <ul id="menu" class="nav-links" role="list">
+        <li><a href="#inicio">Inicio</a></li>
+        <li><a href="#que-es">Qué es</a></li>
+        <li><a href="#importancia">Importancia</a></li>
+        <li><a href="#valor">Valor</a></li>
+        <li><a href="#escenarios">Escenarios</a></li>
+        <li><a href="#faq">FAQ</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section id="inicio" class="hero" aria-labelledby="titulo-principal">
+      <h1 id="titulo-principal">Observador de Gasto Público</h1>
+      <p class="subtitle">Transparencia y visibilidad sobre información del gasto público</p>
+      <p class="lead">Una plataforma unificada para consultar, entender y dar seguimiento al uso de recursos públicos de forma clara, accesible y oportuna.</p>
+    </section>
+
+    <section id="que-es" class="card" aria-labelledby="titulo-que-es">
+      <h2 id="titulo-que-es">¿Qué es?</h2>
+      <p>El Observador de Gasto Público es una plataforma que centraliza y presenta información de gasto público proveniente de múltiples fuentes de datos gubernamentales. Está diseñada para mejorar la transparencia, el descubrimiento y la accesibilidad de la información para toda la población.</p>
+    </section>
+
+    <section id="importancia" class="card" aria-labelledby="titulo-importancia">
+      <h2 id="titulo-importancia">¿Por qué importa?</h2>
+      <ul class="benefits">
+        <li>Mayor transparencia en la gestión de fondos públicos.</li>
+        <li>Acceso más rápido a información relevante.</li>
+        <li>Supervisión ciudadana más sencilla.</li>
+        <li>Mejor apoyo para la toma de decisiones.</li>
+        <li>Menor esfuerzo para buscar datos en sistemas dispersos.</li>
+      </ul>
+    </section>
+
+    <section id="valor" class="card" aria-labelledby="titulo-valor">
+      <h2 id="titulo-valor">¿Qué valor aporta?</h2>
+      <div class="grid" role="list">
+        <article class="mini-card" role="listitem" aria-label="Valor para ciudadanía">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+          <h3>Ciudadanía</h3>
+          <p>Permite conocer cómo se ejecuta el gasto en su comunidad y comparar información de forma simple.</p>
+        </article>
+
+        <article class="mini-card" role="listitem" aria-label="Valor para periodistas">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 8h10M7 12h10M7 16h6" stroke="currentColor" stroke-width="2"/></svg>
+          <h3>Periodistas</h3>
+          <p>Facilita investigaciones al conectar datos de compras, contratos y adjudicaciones en un solo lugar.</p>
+        </article>
+
+        <article class="mini-card" role="listitem" aria-label="Valor para auditoría">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6M9 17h4" stroke="currentColor" stroke-width="2"/></svg>
+          <h3>Auditoría</h3>
+          <p>Ayuda a identificar patrones, inconsistencias y riesgos para fortalecer los procesos de control.</p>
+        </article>
+
+        <article class="mini-card" role="listitem" aria-label="Valor para funcionariado">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <h3>Funcionariado público</h3>
+          <p>Brinda evidencia para gestionar mejor recursos, priorizar acciones y reportar resultados con claridad.</p>
+        </article>
+
+        <article class="mini-card" role="listitem" aria-label="Valor para personas investigadoras">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2"/></svg>
+          <h3>Personas investigadoras</h3>
+          <p>Ofrece datos estructurados para análisis comparativos, series históricas y estudios de política pública.</p>
+        </article>
+
+        <article class="mini-card" role="listitem" aria-label="Valor para organizaciones de sociedad civil">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.4 8.5-8 9-4.6-.5-8-4-8-9V7l8-4z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <h3>Organizaciones de sociedad civil</h3>
+          <p>Fortalece iniciativas de vigilancia, incidencia y rendición de cuentas con información verificable.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="escenarios" class="card" aria-labelledby="titulo-escenarios">
+      <h2 id="titulo-escenarios">Escenarios de uso</h2>
+      <div class="grid" role="list">
+        <article class="mini-card" role="listitem">
+          <h3>Ciudadanía informada</h3>
+          <p>Una persona revisa cómo se utilizaron los fondos públicos en obras de su cantón y compara montos entre periodos.</p>
+        </article>
+
+        <article class="mini-card" role="listitem">
+          <h3>Investigación periodística</h3>
+          <p>Un periodista analiza adjudicaciones por proveedor, detecta patrones atípicos y documenta hallazgos para una nota.</p>
+        </article>
+
+        <article class="mini-card" role="listitem">
+          <h3>Control institucional</h3>
+          <p>Un equipo de auditoría prioriza casos de revisión al identificar compras recurrentes con variaciones inusuales de precio.</p>
+        </article>
+
+        <article class="mini-card" role="listitem">
+          <h3>Gestión pública</h3>
+          <p>Una entidad pública monitorea la ejecución de su presupuesto y ajusta decisiones según evidencia actualizada.</p>
+        </article>
+
+        <article class="mini-card" role="listitem">
+          <h3>Investigación académica</h3>
+          <p>Un centro universitario construye análisis sobre eficiencia del gasto y genera reportes para políticas públicas.</p>
+        </article>
+
+        <article class="mini-card" role="listitem">
+          <h3>Incidencia social</h3>
+          <p>Una organización de la sociedad civil sustenta propuestas de mejora en contratación pública con datos abiertos.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="faq" class="card" aria-labelledby="titulo-faq">
+      <h2 id="titulo-faq">Preguntas frecuentes</h2>
+      <div class="faq-list">
+        <details>
+          <summary aria-label="¿Quién puede usar la plataforma?">¿Quién puede usar la plataforma?</summary>
+          <p>Está dirigida a cualquier persona interesada en consultar información de gasto público: ciudadanía, periodistas, academia, auditoría e instituciones.</p>
+        </details>
+
+        <details>
+          <summary aria-label="¿La información proviene de fuentes oficiales?">¿La información proviene de fuentes oficiales?</summary>
+          <p>Sí. El Observador integra datos de múltiples fuentes gubernamentales para facilitar una vista consolidada y comprensible.</p>
+        </details>
+
+        <details>
+          <summary aria-label="¿Se requiere conocimiento técnico avanzado?">¿Se requiere conocimiento técnico avanzado?</summary>
+          <p>No. La guía y la interfaz están diseñadas para que cualquier persona pueda navegar, filtrar y comprender la información.</p>
+        </details>
+
+        <details>
+          <summary aria-label="¿Con qué frecuencia se actualizan los datos?">¿Con qué frecuencia se actualizan los datos?</summary>
+          <p>La actualización depende de la disponibilidad de las fuentes. Se recomienda revisar la fecha de corte indicada en cada módulo.</p>
+        </details>
+      </div>
+      <p class="footer-note">Consejo: utilice filtros y comparaciones por periodo para encontrar tendencias y cambios relevantes con mayor rapidez.</p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var menuButton = document.querySelector('.menu-toggle');
+      var menu = document.getElementById('menu');
+      var navLinks = document.querySelectorAll('.nav-links a');
+      var sections = document.querySelectorAll('main section[id]');
+
+      if (menuButton && menu) {
+        menuButton.addEventListener('click', function () {
+          var isOpen = menu.classList.toggle('open');
+          menuButton.setAttribute('aria-expanded', String(isOpen));
+        });
+      }
+
+      navLinks.forEach(function (link) {
+        link.addEventListener('click', function () {
+          if (menu && menu.classList.contains('open')) {
+            menu.classList.remove('open');
+            menuButton.setAttribute('aria-expanded', 'false');
+          }
+        });
+      });
+
+      // Highlight active section in sticky navigation while scrolling.
+      var observer = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            var id = entry.target.getAttribute('id');
+            navLinks.forEach(function (link) {
+              var active = link.getAttribute('href') === '#' + id;
+              link.classList.toggle('active', active);
+              if (active) {
+                link.setAttribute('aria-current', 'page');
+              } else {
+                link.removeAttribute('aria-current');
+              }
+            });
+          });
+        },
+        { rootMargin: '-35% 0px -55% 0px', threshold: 0.01 }
+      );
+
+      sections.forEach(function (section) {
+        observer.observe(section);
+      });
+    })();
+  </script>
+</body>
+</html>

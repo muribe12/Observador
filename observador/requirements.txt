@@ -1,0 +1,24 @@
+# Observador de Gasto Público
+# Azure AI Agent for Public Spending Analysis
+
+# Core
+azure-identity>=1.15.0
+azure-search-documents>=11.6.0
+azure-ai-projects>=1.0.0b7
+openai>=1.40.0
+psycopg2-binary>=2.9.9
+python-dotenv>=1.0.0
+
+# Data processing
+pandas>=2.2.0
+numpy>=1.26.0
+tiktoken>=0.7.0
+pyarrow>=14.0.0
+
+# Web interface
+streamlit>=1.38.0
+plotly>=5.18.0
+
+# Utilities
+tenacity>=8.2.0
+structlog>=24.1.0

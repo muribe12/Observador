@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "solutionUniqueName": "Cr4eae8",
+  "capturedAt": "2026-12-09T00:24:43.038Z",
+  "entries": [
+    {
+      "logicalName": "cesbidag_AzureAppServiceTelemetryPROD",
+      "displayName": "AzureAppService-Telemetry-PROD",
+      "connectorId": "/providers/Microsoft.PowerApps/apis/shared_azureappservice",
+      "connectionReferenceId": "f33e25a1-469b-f111-b8dc-7ced8d3c396e"
+    },
+    {
+      "logicalName": "cesbidag_sharedpowerbi_d083e",
+      "displayName": "Power BI Cr4eae8-d083e",
+      "connectorId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+      "connectionReferenceId": "56292212-ad70-f111-ab0d-70a8a59a928f"
+    },
+    {
+      "logicalName": "dpx_sharedcommondataserviceforapps",
+      "displayName": "Microsoft Dataverse",
+      "connectorId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+      "connectionReferenceId": "e9867d8a-6e00-4208-85bf-8e1509e9ae1d"
+    },
+    {
+      "logicalName": "new_sharedteams_7c396",
+      "displayName": "Microsoft Teams",
+      "connectorId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+      "connectionReferenceId": "956dd5f3-9fe8-4056-9f90-c5f24a8fbc1f"
+    }
+  ]
+}

@@ -1,0 +1,290 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_powerbi": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "cesbidag_sharedpowerbi_d083e"
+        },
+        "api": {
+          "name": "shared_powerbi"
+        }
+      },
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dpx_sharedcommondataserviceforapps"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedteams_7c396"
+        },
+        "api": {
+          "name": "shared_teams"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "frequency": "Week",
+            "interval": 1,
+            "startTime": "2026-07-06T16:00:00.000Z",
+            "schedule": {
+              "weekDays": [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday"
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "07028290-bf31-43fd-9a0a-36825365b39c"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "Initialize_report_list_variable": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "e3893de1-73c2-41bb-81f7-6a33b4d5afec"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "ReportList",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          }
+        },
+        "Scope_Try": {
+          "actions": {
+            "Run_a_query_against_a_dataset": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "85b17712-407a-48a5-809c-b610d1045f3e"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_powerbi",
+                  "operationId": "ExecuteDatasetQuery",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi"
+                },
+                "parameters": {
+                  "groupid": "98efe1b0-5139-44c9-8ffc-58fdc61cdfdd",
+                  "datasetid": "69c439bc-5d02-4079-8604-de73db56738a",
+                  "specification/query": "EVALUATE\nADDCOLUMNS(\n    MetaDataMissingInReport,\n    \"WorkspaceId\", LOOKUPVALUE(dpx_metadata[WorkspaceId], dpx_metadata[ReportName], [Title]),\n    \"ReportId\", LOOKUPVALUE(dpx_metadata[ReportId], dpx_metadata[ReportName], [Title])\n)",
+                  "specification/serializerSettings/includeNulls": false
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Process_each_missing_metadata_report": {
+              "foreach": "@outputs('Run_a_query_against_a_dataset')?['body']?['results']?[0]?['tables']?[0]?['rows']",
+              "actions": {
+                "List_rows": {
+                  "runAfter": {},
+                  "metadata": {
+                    "operationMetadataId": "5d634f59-769e-4ba4-949e-5286cb4c3bf7"
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "ListRecords",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "dpx_reports",
+                      "$filter": "@concat('dpx_title eq ''', items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Title]'], '''')"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "Check_if_report_record_exists": {
+                  "actions": {
+                    "Add_a_new_row": {
+                      "runAfter": {},
+                      "metadata": {
+                        "operationMetadataId": "9909e4ff-c3e2-4c8b-8faf-7d208f682a02"
+                      },
+                      "type": "OpenApiConnection",
+                      "inputs": {
+                        "host": {
+                          "connectionName": "shared_commondataserviceforapps",
+                          "operationId": "CreateRecord",
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                        },
+                        "parameters": {
+                          "entityName": "dpx_reports",
+                          "item/dpx_sbu": "DPX",
+                          "item/dpx_title": "@items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Title]']",
+                          "item/dpx_reporturl": "@if(empty(items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Clean URL]']), if(and(not(empty(items('Process_each_missing_metadata_report')?['[WorkspaceId]'])), not(empty(items('Process_each_missing_metadata_report')?['[ReportId]']))), concat('https://msit.powerbi.com/groups/', items('Process_each_missing_metadata_report')?['[WorkspaceId]'], '/reports/', items('Process_each_missing_metadata_report')?['[ReportId]']), ''), items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Clean URL]'])",
+                          "item/cr1a8_technicalowner": "Project-dome@microsoft.com"
+                        },
+                        "authentication": "@parameters('$authentication')"
+                      }
+                    },
+                    "Append_report_to_notification_list": {
+                      "runAfter": {
+                        "Add_a_new_row": [
+                          "Succeeded"
+                        ]
+                      },
+                      "metadata": {
+                        "operationMetadataId": "6a08f171-bf27-4665-a5dd-38f983e950d6"
+                      },
+                      "type": "AppendToStringVariable",
+                      "inputs": {
+                        "name": "ReportList",
+                        "value": "<li>\n<b>@{items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Title]']}</b><br>\n@{if(empty(items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Clean URL]']), if(and(not(empty(items('Process_each_missing_metadata_report')?['[WorkspaceId]'])), not(empty(items('Process_each_missing_metadata_report')?['[ReportId]']))), concat('https://msit.powerbi.com/groups/', items('Process_each_missing_metadata_report')?['[WorkspaceId]'], '/reports/', items('Process_each_missing_metadata_report')?['[ReportId]']), '⚠️ Link unavailable (source identifier missing — please add manually)'), items('Process_each_missing_metadata_report')?['MetadataMissingInReport[Clean URL]'])}\n</li>"
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "List_rows": [
+                      "Succeeded"
+                    ]
+                  },
+                  "expression": {
+                    "equals": [
+                      "@length(body('List_rows')?['value'])",
+                      0
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "2742183c-a5fa-4d0a-bbe3-74bfe6e80ad6"
+                  },
+                  "type": "If"
+                }
+              },
+              "runAfter": {
+                "Run_a_query_against_a_dataset": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "3a46adca-6b02-4fc5-801b-225460557044"
+              },
+              "type": "Foreach",
+              "operationOptions": "Sequential"
+            }
+          },
+          "runAfter": {
+            "Initialize_report_list_variable": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "92fbb5a3-fda9-4fab-9799-d056f7b463ea"
+          },
+          "type": "Scope"
+        },
+        "Check_if_notification_needed": {
+          "actions": {
+            "Post_message_in_a_chat_or_channel": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "f863fbc3-9b3f-4380-9fcd-26dafaed3428"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "User",
+                  "location": "Channel",
+                  "body/recipient/groupId": "3a0852d1-16b5-471f-a7f5-47814ea4e576",
+                  "body/recipient/channelId": "19:dONz2yQJ05Xip5zCcx9wQ5-la8Z8UiJ0CfJmCvcJjF41@thread.tacv2",
+                  "body/messageBody": "<p>🚨 PAY ATTENTION!<br>\n<br>\nThe reports below have been added recently without description.<br>\n<br>\nPlease follow the Intake App link below and complete the required information.<br>\n<br>\n<a href=\"https://cesbinonsupportdata-dev.crm.dynamics.com/WebResources/dpx_/intake/app.js?preview=1\">Intake App</a><br>\n<br>\n&nbsp;</p>"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Scope_Try": [
+              "Succeeded"
+            ]
+          },
+          "expression": {
+            "greater": [
+              "@length(variables('ReportList'))",
+              0
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "fc4c837c-7915-4b2d-9d42-c9f1e1ad320e"
+          },
+          "type": "If"
+        },
+        "Scope_Catch": {
+          "actions": {
+            "Notify_on_flow_failure": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "2b25f780-71b4-4ce5-aeee-ed93133d76ac"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "User",
+                  "location": "Channel",
+                  "body/recipient/groupId": "3a0852d1-16b5-471f-a7f5-47814ea4e576",
+                  "body/recipient/channelId": "19:dONz2yQJ05Xip5zCcx9wQ5-la8Z8UiJ0CfJmCvcJjF41@thread.tacv2",
+                  "body/messageBody": "<p>⚠️ The <b>updateandnotify</b> flow failed during this run.<br>\n<br>\nError details: @{string(result('Scope_Try'))}</p>"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Scope_Try": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "22e5b8f8-8545-4b3f-b419-b224bc80e946"
+          },
+          "type": "Scope"
+        }
+      }
+    },
+    "templateName": ""
+  },
+  "schemaVersion": "1.0.0.0"
+}

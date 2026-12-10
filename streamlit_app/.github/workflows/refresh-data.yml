@@ -1,0 +1,193 @@
+name: Refresh Dashboard Data
+
+on:
+  schedule:
+    # Daily refresh at 02:00 and 14:00 Costa Rica time (UTC-6)
+    - cron: "0 8 * * *"      # 02:00 AM CST
+    - cron: "0 20 * * *"     # 02:00 PM CST
+  workflow_dispatch:  # Allow manual trigger from GitHub UI
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    name: Refresh all data sources
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install pandas requests pyarrow beautifulsoup4 playwright openpyxl lxml
+          python -m playwright install --with-deps chromium
+
+      - name: Display refresh start
+        run: |
+          echo "Starting comprehensive data refresh"
+          echo "Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Sources: SICOP, CGR, Hacienda, Nexus, Contraloría"
+
+      # ========== SICOP: Main procurement data ==========
+      - name: "1. Refresh SICOP awarded suppliers (adjudicatarios)"
+        run: |
+          echo "Refreshing SICOP awarded suppliers from final-award pages..."
+          for i in {1..3}; do
+            python fetch_sicop_proveedores.py --delay 1.0 && break
+            if [ $i -lt 3 ]; then 
+              echo "Retry $i/3 after delay..."
+              sleep 90
+            fi
+          done
+        continue-on-error: true
+        timeout-minutes: 45
+
+      # ========== CGR: Budget and execution ==========
+      - name: "2. Refresh CGR budget execution data"
+        run: |
+          echo "Refreshing CGR budget and fiscal execution from SIPP..."
+          python fetch_cgr_budget.py
+        continue-on-error: true
+        timeout-minutes: 30
+
+      - name: "2b. Normalize CGR budget detail"
+        run: |
+          echo "Processing CGR detail rows..."
+          python normalize_cgr_budget_detail.py
+        continue-on-error: true
+        timeout-minutes: 10
+
+      # ========== Hacienda: Tender and offer details ==========
+      - name: "3. Refresh Hacienda procurement details"
+        run: |
+          echo "Refreshing Hacienda tender specs (pliegos) and offers..."
+          
+          # List of all institutions
+          declare -a CEDULAS=("3014042048" "3014042051" "3014042052" "3014042053" "3014042055" "3014042056" "3014042058" "3014042090" "3014042092")
+          
+          for CEDULA in "${CEDULAS[@]}"; do
+            echo "  Downloading for institution $CEDULA..."
+            python fetch_hacienda_datasets.py --cedula "$CEDULA" || echo "    (non-fatal if unavailable)"
+            sleep 5
+          done
+          echo "Hacienda procurement data refresh complete"
+        continue-on-error: true
+        timeout-minutes: 45
+
+      # ========== Nexus: Judicial cases ==========
+      - name: "4. Refresh Nexus judicial cases"
+        run: |
+          echo "Refreshing Poder Judicial (Nexus) judicial cases..."
+          python fetch_nexus_cases.py
+        continue-on-error: true
+        timeout-minutes: 20
+
+      # ========== Contraloría: Audit reports ==========
+      - name: "5. Refresh Contraloría audit reports"
+        run: |
+          echo "Refreshing Contraloría General de la República audit reports..."
+          python fetch_contraloria_reports.py
+        continue-on-error: true
+        timeout-minutes: 15
+
+      # ========== Legacy SICOP portal exports (if still active) ==========
+      - name: "6. Import verified SICOP exports (if available)"
+        run: |
+          echo "Checking for verified SICOP exports..."
+          python import_sicop_exports.py --cedula 3014042058 || echo "No new exports to import"
+        continue-on-error: true
+        timeout-minutes: 10
+
+      # ========== Data validation ==========
+      - name: Validate data refresh completion
+        run: |
+          echo "Validating refreshed data..."
+          python validate_refresh.py --hours-ago 2
+        continue-on-error: true
+        timeout-minutes: 10
+
+      - name: Generate data report
+        run: |
+          echo "Data sources status:"
+          ls -lh data/*.parquet data/*.csv 2>/dev/null | tail -20 || echo "No data files found"
+          echo ""
+          if [ -f data/data_manifest.json ]; then
+            echo "Recent updates (from manifest):"
+            head -50 data/data_manifest.json | grep -E "updated_at|method" | head -10
+          fi
+
+      # ========== Commit and deploy ==========
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet data/ 2>/dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes detected in data/"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Changes detected in data/"
+            git diff --stat data/ | head -20
+          fi
+
+      - name: Commit and push updated data
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/
+          git commit -m "chore: refresh all dashboard data sources
+
+Data refresh includes:
+- SICOP: Adjudications, awarded suppliers, bids, tender details
+- CGR: Budget execution and fiscal detail from SIPP
+- Hacienda: Procurement tender specs and offers
+- Nexus PJ: Judicial cases
+- Contraloría: Audit reports
+
+Timestamp: $(date -u +%Y-%m-%d\ %H:%M:%S\ UTC)
+Automated by GitHub Actions."
+          git push
+
+      # ========== Notifications ==========
+      - name: Success notification
+        if: success()
+        run: |
+          echo "✓ Data refresh completed successfully"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch: ${{ github.ref }}"
+          echo "Data changed: ${{ steps.changes.outputs.changed }}"
+          echo "Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo ""
+          echo "Dashboard will auto-refresh from main branch if data changed."
+          echo "Live dashboard: https://sicop-adjudicaciones-dashboard-v6gzykauvfgijxeucff2yd.streamlit.app"
+
+      - name: Failure notification
+        if: failure()
+        run: |
+          echo "⚠️ Data refresh workflow encountered errors"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "Repository: ${{ github.repository }}"
+          echo "Workflow run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          echo "Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          exit 1
+
+

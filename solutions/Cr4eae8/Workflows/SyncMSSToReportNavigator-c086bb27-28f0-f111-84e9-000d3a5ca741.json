@@ -1,0 +1,625 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_powerbi": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "cesbidag_sharedpowerbi_d083e"
+        },
+        "api": {
+          "name": "shared_powerbi"
+        }
+      },
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "dpx_sharedcommondataserviceforapps"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_teams": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedteams_7c396"
+        },
+        "api": {
+          "name": "shared_teams"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "frequency": "Week",
+            "interval": 1,
+            "timeZone": "Central America Standard Time",
+            "startTime": "2026-12-08T13:00:00",
+            "schedule": {
+              "weekDays": [
+                "Monday"
+              ]
+            }
+          },
+          "metadata": {
+            "operationMetadataId": "d8c7bf9c-10f6-41fa-b700-8ad7c5e84576"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "Initialize_inserted_count": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "a1000000-0000-0000-0000-000000000001"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "inserted_count",
+                "type": "integer",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "Initialize_updated_count": {
+          "runAfter": {
+            "Initialize_inserted_count": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a1000000-0000-0000-0000-000000000002"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "updated_count",
+                "type": "integer",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "Initialize_skipped_count": {
+          "runAfter": {
+            "Initialize_updated_count": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a1000000-0000-0000-0000-000000000003"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "skipped_count",
+                "type": "integer",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "Initialize_failed_count": {
+          "runAfter": {
+            "Initialize_skipped_count": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a1000000-0000-0000-0000-000000000004"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "failed_count",
+                "type": "integer",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "Initialize_workspace_mismatch_detected": {
+          "runAfter": {
+            "Initialize_failed_count": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a1000000-0000-0000-0000-000000000005"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "workspace_mismatch_detected",
+                "type": "boolean",
+                "value": false
+              }
+            ]
+          }
+        },
+        "Scope_Try": {
+          "actions": {
+            "Run_a_query_against_a_dataset": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "a2000000-0000-0000-0000-000000000002"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_powerbi",
+                  "operationId": "ExecuteDatasetQuery",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi"
+                },
+                "parameters": {
+                  "groupid": "d0ae4d1e-466a-4eb8-8a5e-129739c404dc",
+                  "datasetid": "e8f0052a-941e-48c3-8a75-43e186b8f667",
+                  "specification/query": "EVALUATE\nSELECTCOLUMNS(\n    mss_workspace_reports_403be4e3,\n    \"ReportName\", mss_workspace_reports_403be4e3[ReportName],\n    \"ReportId\", mss_workspace_reports_403be4e3[ReportId],\n    \"WorkspaceId\", mss_workspace_reports_403be4e3[WorkspaceId],\n    \"Description\", mss_workspace_reports_403be4e3[Description]\n)",
+                  "specification/serializerSettings/includeNulls": false
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "Process_each_mss_report": {
+              "foreach": "@outputs('Run_a_query_against_a_dataset')?['body']?['results']?[0]?['tables']?[0]?['rows']",
+              "actions": {
+                "Check_if_row_has_required_fields": {
+                  "actions": {
+                    "Check_if_workspace_is_expected_mss_source": {
+                      "actions": {
+                        "List_rows": {
+                          "runAfter": {},
+                          "metadata": {
+                            "operationMetadataId": "a3000000-0000-0000-0000-000000000001"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "host": {
+                              "connectionName": "shared_commondataserviceforapps",
+                              "operationId": "ListRecords",
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                            },
+                            "parameters": {
+                              "entityName": "dpx_reports",
+                              "$select": "dpx_reportid,dpx_title,dpx_reporturl,dpx_businessdescription",
+                              "$filter": "@concat('dpx_title eq ''', items('Process_each_mss_report')?['ReportName'], '''')"
+                            },
+                            "authentication": "@parameters('$authentication')"
+                          }
+                        },
+                        "Compute_clean_url": {
+                          "runAfter": {
+                            "List_rows": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "a3000000-0000-0000-0000-000000000002"
+                          },
+                          "type": "Compose",
+                          "inputs": "@concat('https://msit.powerbi.com/groups/', toLower(coalesce(items('Process_each_mss_report')?['WorkspaceId'], '')), '/reports/', toLower(coalesce(items('Process_each_mss_report')?['ReportId'], '')))"
+                        },
+                        "Check_if_no_existing_record": {
+                          "actions": {
+                            "Create_dpx_report_record": {
+                              "runAfter": {},
+                              "metadata": {
+                                "operationMetadataId": "a3000000-0000-0000-0000-000000000003"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "host": {
+                                  "connectionName": "shared_commondataserviceforapps",
+                                  "operationId": "CreateRecord",
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                                },
+                                "parameters": {
+                                  "entityName": "dpx_reports",
+                                  "item/dpx_sbu": "MSS",
+                                  "item/dpx_title": "@items('Process_each_mss_report')?['ReportName']",
+                                  "item/dpx_reporturl": "@outputs('Compute_clean_url')",
+                                  "item/dpx_businessdescription": "@items('Process_each_mss_report')?['Description']"
+                                },
+                                "authentication": "@parameters('$authentication')"
+                              }
+                            },
+                            "Increment_inserted_count": {
+                              "runAfter": {
+                                "Create_dpx_report_record": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "metadata": {
+                                "operationMetadataId": "a3000000-0000-0000-0000-000000000004"
+                              },
+                              "type": "IncrementVariable",
+                              "inputs": {
+                                "name": "inserted_count",
+                                "value": 1
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Compute_clean_url": [
+                              "Succeeded"
+                            ]
+                          },
+                          "else": {
+                            "actions": {
+                              "Check_if_exactly_one_existing_record": {
+                                "actions": {
+                                  "Compose_existing_record": {
+                                    "runAfter": {},
+                                    "metadata": {
+                                      "operationMetadataId": "a3000000-0000-0000-0000-000000000006"
+                                    },
+                                    "type": "Compose",
+                                    "inputs": "@first(body('List_rows')?['value'])"
+                                  },
+                                  "Check_if_fields_changed": {
+                                    "actions": {
+                                      "Update_dpx_report_record": {
+                                        "runAfter": {},
+                                        "metadata": {
+                                          "operationMetadataId": "a3000000-0000-0000-0000-000000000007"
+                                        },
+                                        "type": "OpenApiConnection",
+                                        "inputs": {
+                                          "host": {
+                                            "connectionName": "shared_commondataserviceforapps",
+                                            "operationId": "UpdateRecord",
+                                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                                          },
+                                          "parameters": {
+                                            "entityName": "dpx_reports",
+                                            "recordId": "@outputs('Compose_existing_record')?['dpx_reportid']",
+                                            "item/dpx_reporturl": "@outputs('Compute_clean_url')",
+                                            "item/dpx_businessdescription": "@coalesce(items('Process_each_mss_report')?['Description'], outputs('Compose_existing_record')?['dpx_businessdescription'])"
+                                          },
+                                          "authentication": "@parameters('$authentication')"
+                                        }
+                                      },
+                                      "Increment_updated_count": {
+                                        "runAfter": {
+                                          "Update_dpx_report_record": [
+                                            "Succeeded"
+                                          ]
+                                        },
+                                        "metadata": {
+                                          "operationMetadataId": "a3000000-0000-0000-0000-000000000008"
+                                        },
+                                        "type": "IncrementVariable",
+                                        "inputs": {
+                                          "name": "updated_count",
+                                          "value": 1
+                                        }
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Compose_existing_record": [
+                                        "Succeeded"
+                                      ]
+                                    },
+                                    "else": {
+                                      "actions": {
+                                        "Increment_skipped_count_unchanged": {
+                                          "runAfter": {},
+                                          "metadata": {
+                                            "operationMetadataId": "a300000a-0000-0000-0000-000000000001"
+                                          },
+                                          "type": "IncrementVariable",
+                                          "inputs": {
+                                            "name": "skipped_count",
+                                            "value": 1
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "expression": {
+                                      "or": [
+                                        {
+                                          "not": {
+                                            "equals": [
+                                              "@outputs('Compose_existing_record')?['dpx_reporturl']",
+                                              "@outputs('Compute_clean_url')"
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "and": [
+                                            {
+                                              "equals": [
+                                                "@empty(items('Process_each_mss_report')?['Description'])",
+                                                false
+                                              ]
+                                            },
+                                            {
+                                              "not": {
+                                                "equals": [
+                                                  "@outputs('Compose_existing_record')?['dpx_businessdescription']",
+                                                  "@items('Process_each_mss_report')?['Description']"
+                                                ]
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "metadata": {
+                                      "operationMetadataId": "a3000000-0000-0000-0000-000000000009"
+                                    },
+                                    "type": "If"
+                                  }
+                                },
+                                "runAfter": {},
+                                "else": {
+                                  "actions": {
+                                    "Increment_skipped_count_ambiguous": {
+                                      "runAfter": {},
+                                      "metadata": {
+                                        "operationMetadataId": "a300000a-0000-0000-0000-000000000003"
+                                      },
+                                      "type": "IncrementVariable",
+                                      "inputs": {
+                                        "name": "skipped_count",
+                                        "value": 1
+                                      }
+                                    }
+                                  }
+                                },
+                                "expression": {
+                                  "equals": [
+                                    "@length(body('List_rows')?['value'])",
+                                    1
+                                  ]
+                                },
+                                "metadata": {
+                                  "operationMetadataId": "a300000a-0000-0000-0000-000000000002"
+                                },
+                                "type": "If"
+                              }
+                            }
+                          },
+                          "expression": {
+                            "equals": [
+                              "@length(body('List_rows')?['value'])",
+                              0
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "a3000000-0000-0000-0000-000000000005"
+                          },
+                          "type": "If"
+                        }
+                      },
+                      "runAfter": {},
+                      "else": {
+                        "actions": {
+                          "Set_workspace_mismatch_flag": {
+                            "runAfter": {},
+                            "metadata": {
+                              "operationMetadataId": "a300000a-0000-0000-0000-000000000005"
+                            },
+                            "type": "SetVariable",
+                            "inputs": {
+                              "name": "workspace_mismatch_detected",
+                              "value": true
+                            }
+                          }
+                        }
+                      },
+                      "expression": {
+                        "equals": [
+                          "@toLower(coalesce(items('Process_each_mss_report')?['WorkspaceId'], ''))",
+                          "403be4e3-3c5f-46d2-ae47-c11a6664cf05"
+                        ]
+                      },
+                      "metadata": {
+                        "operationMetadataId": "a300000a-0000-0000-0000-000000000004"
+                      },
+                      "type": "If"
+                    }
+                  },
+                  "runAfter": {},
+                  "else": {
+                    "actions": {
+                      "Increment_failed_count_missing_fields": {
+                        "runAfter": {},
+                        "metadata": {
+                          "operationMetadataId": "a300000a-0000-0000-0000-000000000007"
+                        },
+                        "type": "IncrementVariable",
+                        "inputs": {
+                          "name": "failed_count",
+                          "value": 1
+                        }
+                      }
+                    }
+                  },
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@empty(items('Process_each_mss_report')?['ReportId'])",
+                          false
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@empty(items('Process_each_mss_report')?['WorkspaceId'])",
+                          false
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@empty(items('Process_each_mss_report')?['ReportName'])",
+                          false
+                        ]
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "a300000a-0000-0000-0000-000000000006"
+                  },
+                  "type": "If"
+                }
+              },
+              "runAfter": {
+                "Run_a_query_against_a_dataset": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "operationMetadataId": "a300000a-0000-0000-0000-000000000008"
+              },
+              "type": "Foreach",
+              "operationOptions": "Sequential"
+            }
+          },
+          "runAfter": {
+            "Initialize_workspace_mismatch_detected": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a2000000-0000-0000-0000-000000000001"
+          },
+          "type": "Scope"
+        },
+        "Check_if_workspace_mismatch_detected": {
+          "actions": {
+            "Stop_flow_due_to_unexpected_workspace": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "a400000a-0000-0000-0000-000000000005"
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "code": "UnexpectedSourceWorkspace",
+                  "message": "A source row's WorkspaceId did not match the configured MSS source workspace 403be4e3-3c5f-46d2-ae47-c11a6664cf05; refusing to sync unexpected-origin data."
+                }
+              }
+            }
+          },
+          "runAfter": {
+            "Scope_Try": [
+              "Succeeded"
+            ]
+          },
+          "expression": {
+            "equals": [
+              "@variables('workspace_mismatch_detected')",
+              true
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a400000a-0000-0000-0000-000000000006"
+          },
+          "type": "If"
+        },
+        "Check_if_any_rows_failed": {
+          "actions": {
+            "Post_sync_warning_to_teams": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "a400000a-0000-0000-0000-000000000001"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "User",
+                  "location": "Channel",
+                  "body/recipient/groupId": "3a0852d1-16b5-471f-a7f5-47814ea4e576",
+                  "body/recipient/channelId": "19:dONz2yQJ05Xip5zCcx9wQ5-la8Z8UiJ0CfJmCvcJjF41@thread.tacv2",
+                  "body/messageBody": "<p>⚠️ MSS → Report Navigator sync completed with @{variables('failed_count')} structurally invalid source row(s) skipped.<br>Inserted: @{variables('inserted_count')}, Updated: @{variables('updated_count')}, Skipped: @{variables('skipped_count')}, Failed: @{variables('failed_count')}</p>"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Check_if_workspace_mismatch_detected": [
+              "Succeeded"
+            ]
+          },
+          "expression": {
+            "greater": [
+              "@variables('failed_count')",
+              0
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a400000a-0000-0000-0000-000000000002"
+          },
+          "type": "If"
+        },
+        "Scope_Catch": {
+          "actions": {
+            "Notify_on_sync_failure": {
+              "runAfter": {},
+              "metadata": {
+                "operationMetadataId": "a400000a-0000-0000-0000-000000000004"
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_teams",
+                  "operationId": "PostMessageToConversation",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+                },
+                "parameters": {
+                  "poster": "User",
+                  "location": "Channel",
+                  "body/recipient/groupId": "3a0852d1-16b5-471f-a7f5-47814ea4e576",
+                  "body/recipient/channelId": "19:dONz2yQJ05Xip5zCcx9wQ5-la8Z8UiJ0CfJmCvcJjF41@thread.tacv2",
+                  "body/messageBody": "<p>🚨 The <b>SyncMSSToReportNavigator</b> flow failed during this run.<br><br>Error details: @{string(result('Scope_Try'))}</p>"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Scope_Try": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "a400000a-0000-0000-0000-000000000003"
+          },
+          "type": "Scope"
+        }
+      }
+    },
+    "templateName": ""
+  },
+  "schemaVersion": "1.0.0.0"
+}

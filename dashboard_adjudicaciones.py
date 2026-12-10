@@ -1,0 +1,1547 @@
+"""
+SICOP Adjudicaciones Dashboard
+Scrutinize the adjudicaciones process across institutions.
+"""
+import os
+import streamlit as st
+from streamlit_app.display_values import normalize_numeric_series, normalize_source_frame, sum_available
+from streamlit_app.display_values import format_number, render_dataframe, render_plotly_chart
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import numpy as np
+from sqlalchemy import create_engine
+
+st.set_page_config(
+    page_title="Análisis de Adjudicaciones — SICOP",
+    page_icon="🔍",
+    layout="wide",
+)
+
+DB_URL = os.environ['DB_URL']
+
+# ── product category mapping ─────────────────────────────────────────────────
+
+import re
+
+CATEGORY_RULES = [
+    ("Infraestructura y Construcción", [
+        r"construcci[oó]n", r"acera", r"paviment", r"asfalt", r"muro\b", r"puente",
+        r"alcantarill", r"obra[s]?\b", r"cimenta", r"demolici", r"remodelaci",
+        r"reparaci[oó]n.*(edifici|inmueble|infraestructur)", r"techado", r"cubierta.*techo",
+        r"nave industrial", r"dise[ñn]o.*plano", r"topograf",
+        r"acondicionamiento.*sal[oó]n", r"mejora.*parque", r"gavion",
+        r"instalaci[oó]n.*(red|el[eé]ctric|mec[aá]nic)", r"soldadura",
+    ]),
+    ("Tecnología e Informática", [
+        r"comput", r"servidor", r"laptop", r"notebook", r"portatil|portátil",
+        r"software", r"licencia.*software", r"sistema.*inform",
+        r"switch", r"router", r"firewall", r"ups\b", r"rack\b",
+        r"imac\b", r"macbook", r"ipad\b", r"monitor\b",
+        r"impresora", r"plotter", r"disco.*duro", r"webcam", r"web\s*cam",
+        r"microsoft|office\s*365|sql.server", r"nube|cloud",
+        r"red.*datos|fibra.*[oó]ptica|cableado.*estructurado",
+        r"cibersegur|antivirus|fortinet|forti\w+", r"backup|respaldo.*autom",
+        r"docking\b", r"arcgis|autocad|cad\b|zwcad", r"adobe",
+        r"milestone|alarm\s*center", r"blip\b", r"elisiam",
+        r"hosting|hospedaje.*nube", r"dominio.*web",
+        r"firma.*digital", r"punto.*acceso.*inal[aá]mbric",
+        r"tel[eé]fono.*ip|tel[eé]fono.*celular|iphone",
+    ]),
+    ("Vehículos y Transporte", [
+        r"veh[ií]culo", r"cami[oó]n", r"automóvil|autom[oó]vil",
+        r"motocicleta", r"flotilla", r"arrendamiento.*veh",
+        r"gr[uú]a\b", r"remolque", r"llanta", r"neum[aá]tico",
+        r"combustible|gasolina|di[eé]sel", r"lubricant",
+        r"taller.*mec[aá]nic|mec[aá]nica.*automotriz",
+        r"repuesto.*vehic", r"alquiler.*cami[oó]n",
+    ]),
+    ("Seguridad y Vigilancia", [
+        r"seguridad", r"vigilancia", r"alarma", r"c[aá]mara.*seguridad",
+        r"monitoreo|cctv", r"arma.*fuego|munici[oó]n",
+        r"polic[ií]a", r"chaleco.*antibal", r"detector",
+        r"control.*acceso", r"barrera.*autom",
+    ]),
+    ("Servicios Profesionales", [
+        r"consultor[ií]a", r"asesor[ií]a", r"servicios.*profesionales",
+        r"abogad[oa]|legal|jur[ií]dic", r"auditor[ií]a",
+        r"contab|nicsp", r"notari", r"peritaje",
+        r"estudio.*t[eé]cnico|estudio.*factibilidad",
+        r"dise[ñn]o.*arquitect", r"arquitect",
+        r"ingenier[ií]a.*civil|ingenier[ií]a.*el[eé]ctric",
+        r"plan.*regulador|plan.*desarrollo",
+    ]),
+    ("Mantenimiento y Reparación", [
+        r"mantenimiento", r"reparaci[oó]n", r"correctivo|preventivo",
+        r"limpieza", r"fumigaci|plaga|desinfec",
+        r"pintura.*edifici|pintura.*inmueble", r"fontaner",
+        r"aire.*acondicionado.*manten", r"ascensor",
+        r"jardin|chapea|poda|[aá]reas.*verdes",
+    ]),
+    ("Materiales y Suministros", [
+        r"papel\b|papel.*bond", r"tinta\b|t[oó]ner", r"cartucho",
+        r"material.*oficina", r"suministro", r"tuber[ií]a",
+        r"pintura\b", r"cemento|concreto|bloques",
+        r"herramienta", r"ferret", r"tornillo|clavo|tuerca",
+        r"uniforme|indumentaria|vestuario|camisa",
+        r"recipiente|basurer|contenedor",
+        r"se[ñn]al[ée]tica|r[oó]tulo", r"letras.*volum[eé]tric",
+    ]),
+    ("Salud y Bienestar Social", [
+        r"salud", r"m[eé]dic[oa]", r"hospital", r"cl[ií]nica",
+        r"psicol[oó]g", r"rehabilitaci", r"discapacidad",
+        r"esterilizaci[oó]n|castraci[oó]n", r"vacun",
+        r"adulto.*mayor", r"ni[ñn]ez|cecudi",
+        r"social\b|bienestar|vulnerab",
+        r"mascarilla|equipo.*protecci[oó]n.*personal",
+    ]),
+    ("Capacitación y Eventos", [
+        r"capacitaci[oó]n", r"taller\b", r"curso\b", r"congreso",
+        r"seminario", r"charla\b", r"formaci[oó]n",
+        r"evento|festival|feria\b|foro\b",
+        r"alquiler.*hotel|alquiler.*instalacion|alquiler.*sal[oó]n",
+        r"team.building|log[ií]stica.*evento",
+        r"patrocin", r"rendici[oó]n.*cuentas",
+    ]),
+    ("Comunicación y Publicidad", [
+        r"publicidad|public.*medios", r"campa[ñn]a.*divulgaci",
+        r"medios.*comunicaci[oó]n", r"televisi[oó]n|tv\b|canal\b",
+        r"radio\b|prensa\b|peri[oó]dico",
+        r"dise[ñn]o.*gr[aá]fico|impresi[oó]n.*material",
+        r"redes.*sociales", r"comunicaci[oó]n.*institucional",
+        r"correo.*masivo",
+    ]),
+    ("Alquiler de Maquinaria y Equipos", [
+        r"alquiler.*maquinaria", r"alquiler.*equipo",
+        r"retroexcavadora|excavadora|compactador",
+        r"hidrovaciador|tragante|pozo",
+        r"arrendamiento.*impresora|arrendamiento.*comput",
+        r"arrendamiento.*radio",
+        r"caba[ñn]a.*sanitaria",
+    ]),
+    ("Alimentación", [
+        r"aliment", r"comida\b", r"bebida", r"almuerzo",
+        r"desayuno", r"catering|servicio.*comedor",
+        r"jugo|quequit|refrescos", r"percolador|caf[eé]\b",
+    ]),
+    ("Medio Ambiente y Residuos", [
+        r"residuo|desecho|reciclaje|reciclado",
+        r"ambiente|ambiental|ecol[oó]g",
+        r"reforestaci|pl[aá]ntula|vivero|[aá]rbol",
+        r"agua.*potable|acueducto",
+        r"contaminaci|emisiones",
+        r"manejo.*residuo",
+    ]),
+]
+
+def categorize_description(desc: str) -> str:
+    if not desc or not isinstance(desc, str):
+        return "Sin categoría"
+    text = desc.lower().replace("\xa0", " ")
+    for category, patterns in CATEGORY_RULES:
+        for pat in patterns:
+            if re.search(pat, text):
+                return category
+    return "Otros"
+
+INSTITUTIONS = {
+    "Municipalidad de San José (3014042058)": "sicop_3014042058",
+    "Municipalidad de Montes de Oca (3014042053)": "sicop_3014042053",
+}
+
+# ── data loading ──────────────────────────────────────────────────────────────
+
+@st.cache_data(ttl=600)
+def load_tables(schema: str) -> dict[str, pd.DataFrame]:
+    engine = create_engine(DB_URL)
+    tables = {}
+    for name in ["adjudicaciones", "contratos", "ordenes_pedido",
+                  "detalle_pliego", "proveedores"]:
+        df = normalize_source_frame(pd.read_sql(f'SELECT * FROM {schema}."{name}"', engine))
+        df.columns = [c.lower().strip() for c in df.columns]
+        tables[name] = df
+    engine.dispose()
+    return tables
+
+
+def prepare_data(tables: dict[str, pd.DataFrame]):
+    adj = tables["adjudicaciones"].copy()
+    con = tables["contratos"].copy()
+    op  = tables["ordenes_pedido"].copy()
+    dp  = tables["detalle_pliego"].copy()
+    prov = tables["proveedores"].copy()
+
+    # ── amounts ──
+    op["monto"]     = normalize_numeric_series(op["monto orden pedido"], field='monto orden pedido')
+    op["cambio"]    = normalize_numeric_series(op["tipo cambio crc"], field='tipo cambio crc')
+    op["monto_crc"] = np.where(
+        op["tipo moneda"].str.upper() == "CRC", op["monto"], op["monto"] * op["cambio"]
+    )
+
+    # ── dates ──
+    adj["fecha_adj"] = pd.to_datetime(adj["fecha adj firme"], errors="coerce")
+    adj["fecha_com"] = pd.to_datetime(adj.get("fecha comunicación", pd.Series(dtype="object")),
+                                      errors="coerce")
+    dp["descripción"] = dp["descripción"].fillna("").str.replace("\xa0", " ")
+
+    # ── 1. amounts per procedure (from ordenes_pedido) ──
+    op_proc = (
+        op.groupby("número procedimiento")
+        .agg(monto_total_crc=("monto_crc", sum_available),
+             n_lineas_op=("monto_crc", "count"))
+        .reset_index()
+        .rename(columns={"número procedimiento": "_proc"})
+    )
+
+    # ── 2. proveedores per procedure (contratos → proveedores) ──
+    con_prov = con.merge(prov[["cédula proveedor", "nombre proveedor",
+                               "tipo proveedor", "tamaño proveedor", "provincia"]],
+                         on="cédula proveedor", how="left")
+
+    prov_proc = (
+        con_prov.groupby("nro procedimiento")
+        .agg(
+            proveedores=("nombre proveedor",
+                         lambda s: " | ".join(sorted(s.dropna().unique()))),
+            cedulas_prov=("cédula proveedor",
+                          lambda s: " | ".join(sorted(s.dropna().unique()))),
+            n_contratos=("nro contrato", "nunique"),
+        )
+        .reset_index()
+        .rename(columns={"nro procedimiento": "_proc"})
+    )
+
+    # ── 3. description + tipo from detalle_pliego ──
+    dp["categoría"] = dp["descripción"].apply(categorize_description)
+    dp["fecha_publicacion"] = pd.to_datetime(dp["fecha publicación"], errors="coerce")
+    dp["fecha_cierre"]      = pd.to_datetime(dp["fecha cierre recepción"], errors="coerce")
+    dp_uniq = (
+        dp.sort_values("número procedimiento")
+        .drop_duplicates(subset="número procedimiento")
+        [["número procedimiento", "descripción", "categoría", "tipo procedimiento",
+          "modalidad procedimiento", "nombre unidad compra",
+          "fecha_publicacion", "fecha_cierre"]]
+        .rename(columns={"número procedimiento": "_proc"})
+    )
+
+    # ── 4. enrich adjudicaciones ──
+    enriched = (
+        adj
+        .merge(op_proc,   left_on="número de procedimiento", right_on="_proc", how="left")
+        .drop(columns=["_proc"], errors="ignore")
+        .merge(prov_proc, left_on="número de procedimiento", right_on="_proc", how="left")
+        .drop(columns=["_proc"], errors="ignore")
+        .merge(dp_uniq,   left_on="número de procedimiento", right_on="_proc", how="left")
+        .drop(columns=["_proc"], errors="ignore")
+    )
+    enriched["n_contratos"]     = enriched["n_contratos"].fillna(0).astype(int)
+
+    # ── 5. vigencia from contratos (contract duration) ──
+    con["vigencia_num"] = pd.to_numeric(con["vigencia contrato"], errors="coerce")
+    con["unidad_vig"]   = con.get("unidad vigencia", pd.Series(dtype="object")).fillna("").str.strip()
+    # convert to days: Año→365, Mes→30
+    con["vigencia_dias"] = np.where(
+        con["unidad_vig"].str.lower().str.startswith("año"), con["vigencia_num"] * 365,
+        np.where(con["unidad_vig"].str.lower().str.startswith("mes"), con["vigencia_num"] * 30, np.nan)
+    )
+    vig_proc = (
+        con.groupby("nro procedimiento")
+        .agg(vigencia_dias=("vigencia_dias", "mean"))
+        .reset_index()
+        .rename(columns={"nro procedimiento": "_proc"})
+    )
+    enriched = enriched.merge(vig_proc, left_on="número de procedimiento",
+                              right_on="_proc", how="left").drop(columns=["_proc"], errors="ignore")
+
+    # ── 6. compute plazo columns ──
+    enriched["plazo_proceso_dias"] = (enriched["fecha_adj"] - enriched["fecha_publicacion"]).dt.days
+    enriched["ventana_ofertas_dias"] = (enriched["fecha_cierre"] - enriched["fecha_publicacion"]).dt.days
+
+    # ── 7. proveedor‑level amounts (for top‑proveedor ranking) ──
+    op_con = op.merge(
+        con[["nro contrato", "cédula proveedor"]],
+        left_on="no contrato", right_on="nro contrato", how="left",
+    )
+    op_con = op_con.merge(
+        prov[["cédula proveedor", "nombre proveedor", "tipo proveedor",
+              "tamaño proveedor", "provincia"]],
+        on="cédula proveedor", how="left",
+    )
+
+    return enriched, op_con, op
+
+
+# ── sidebar ───────────────────────────────────────────────────────────────────
+
+st.sidebar.title("🔍 Adjudicaciones SICOP")
+st.sidebar.markdown("---")
+
+sel_inst = st.sidebar.selectbox("Institución", list(INSTITUTIONS.keys()))
+schema = INSTITUTIONS[sel_inst]
+inst_label = sel_inst.split(" (")[0]
+
+tables = load_tables(schema)
+enriched, op_con, op_raw = prepare_data(tables)
+
+# year filter
+valid_dates = enriched["fecha_adj"].dropna()
+if len(valid_dates):
+    all_years = sorted(valid_dates.dt.year.unique())
+    sel_years = st.sidebar.multiselect("Año(s)", all_years, default=all_years)
+else:
+    sel_years = []
+
+# tipo procedimiento
+tipos = sorted(enriched["tipo procedimiento"].dropna().unique())
+sel_tipos = st.sidebar.multiselect("Tipo de Procedimiento", tipos, default=tipos)
+
+# proveedor filter
+all_proveedores = sorted(
+    enriched["proveedores"].dropna()
+    .str.split(r"\s*\|\s*").explode().str.strip()
+    .loc[lambda s: s != ""].unique()
+)
+sel_proveedores = st.sidebar.multiselect("Proveedor(es)", all_proveedores,
+                                          placeholder="Todos")
+
+# categoría filter
+categorias = sorted(enriched["categoría"].dropna().unique())
+sel_categorias = st.sidebar.multiselect("Categoría de Producto", categorias,
+                                         default=categorias)
+
+# desierto
+estado_opt = st.sidebar.radio("Estado", ["Todos", "Solo adjudicados", "Solo desiertos"])
+
+# ── apply filters ──
+df = enriched.copy()
+
+if sel_years:
+    df = df[df["fecha_adj"].dt.year.isin(sel_years) | df["fecha_adj"].isna()]
+
+df = df[df["tipo procedimiento"].isin(sel_tipos) | df["tipo procedimiento"].isna()]
+
+if sel_proveedores:
+    mask = df["proveedores"].fillna("").apply(
+        lambda p: any(s.strip() in p for s in sel_proveedores)
+    )
+    df = df[mask]
+
+df = df[df["categoría"].isin(sel_categorias) | df["categoría"].isna()]
+
+if estado_opt == "Solo adjudicados":
+    df = df[df["desierto"].str.upper() == "N"]
+elif estado_opt == "Solo desiertos":
+    df = df[df["desierto"].str.upper() == "S"]
+
+# filter op_con to match filtered procedures (all visualizations use this)
+filtered_procs = set(df["número de procedimiento"].dropna().unique())
+op_filtered = op_con[op_con["número procedimiento"].isin(filtered_procs)]
+
+if sel_proveedores:
+    op_filtered = op_filtered[op_filtered["nombre proveedor"].isin(sel_proveedores)]
+
+# add category to op_filtered via procedure mapping
+proc_cat = df.drop_duplicates("número de procedimiento")[["número de procedimiento", "categoría"]]
+op_filtered = op_filtered.merge(
+    proc_cat, left_on="número procedimiento",
+    right_on="número de procedimiento", how="left",
+).drop(columns=["número de procedimiento"], errors="ignore")
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+def fmt_crc(v):
+    return format_number(v, prefix="₡", field="monto CRC")
+
+# ── common data prep (shared across tabs) ─────────────────────────────────────
+
+proc_dedup = df.drop_duplicates(subset="número de procedimiento")
+n_procs    = len(proc_dedup)
+total_monto = proc_dedup["monto_total_crc"].sum(min_count=1)
+with_monto  = (proc_dedup["monto_total_crc"] > 0).sum()
+avg_monto   = proc_dedup.loc[proc_dedup["monto_total_crc"] > 0, "monto_total_crc"].mean() if with_monto else 0
+n_prov      = (proc_dedup["proveedores"].dropna()
+               .str.split(r"\s*\|\s*").explode().nunique())
+n_desierto  = (proc_dedup["desierto"].str.strip().str.upper() == "S").sum()
+proc_summary = proc_dedup.copy()
+
+prov_rank = (
+    op_filtered
+    .groupby(["cédula proveedor", "nombre proveedor", "tipo proveedor",
+              "tamaño proveedor", "provincia"])
+    .agg(monto_total=("monto_crc", sum_available), ordenes=("monto_crc", "count"))
+    .reset_index()
+    .sort_values("monto_total", ascending=False)
+)
+prov_rank = prov_rank[prov_rank["monto_total"] > 0]
+prov_rank["nombre proveedor"] = prov_rank["nombre proveedor"].fillna(
+    prov_rank["cédula proveedor"]
+)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TABS
+# ══════════════════════════════════════════════════════════════════════════════
+
+st.title(f"📊 Adjudicaciones SICOP — {inst_label}")
+st.caption(f"Esquema: `{schema}` · **{n_procs:,}** procedimientos · {len(df):,} registros de adjudicación")
+
+tab_home, tab_gasto, tab_anomalias, tab_oferentes = st.tabs(
+    ["🏠 Inicio", "💰 Gasto", "🚨 Anomalías", "🔎 Oferentes"]
+)
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB: INICIO (Landing Page)
+# ══════════════════════════════════════════════════════════════════════════════
+
+with tab_home:
+    st.header("Bienvenido al Dashboard de Adjudicaciones SICOP")
+    st.markdown(f"""
+    Este dashboard permite analizar los procesos de adjudicación pública de
+    **{inst_label}** registrados en el sistema SICOP (Sistema Integrado de
+    Compras Públicas) de Costa Rica.
+
+    Utilice los **filtros** de la barra lateral para acotar por año, tipo de
+    procedimiento, proveedor, categoría de producto o estado del proceso.
+    """)
+
+    st.markdown("---")
+
+    col_h1, col_h2, col_h3, col_h4 = st.columns(4)
+    col_h1.metric("Procedimientos", f"{n_procs:,}")
+    col_h2.metric("Monto Total (₡)", fmt_crc(total_monto))
+    col_h3.metric("Proveedores", f"{n_prov:,}")
+    col_h4.metric("Desiertos", f"{n_desierto:,}")
+
+    st.markdown("---")
+
+    lc1, lc2, lc3 = st.columns(3)
+
+    with lc1:
+        st.subheader("💰 Gasto")
+        st.markdown("""
+        Visión integral del gasto público adjudicado:
+        - **Top Proveedores** por monto adjudicado
+        - **Top 50** adjudicaciones de mayor monto
+        - **Análisis Temporal** mensual y anual
+        - **Distribución** por tipo y modalidad de procedimiento
+        - **Categorías de producto** con clasificación automática
+        - **Recursos / Apelaciones** permitidas
+        - **Concentración** del gasto entre proveedores
+        - **Plazos** del proceso, ventana de ofertas y vigencia contractual
+        - **Tabla de detalle completo** con descarga CSV
+        """)
+
+    with lc2:
+        st.subheader("🚨 Anomalías")
+        st.markdown("""
+        Detección automática de procedimientos atípicos:
+        - **Outliers estadísticos**: montos que exceden 2σ del promedio global
+        - **Outliers por tipo**: montos atípicos dentro de cada tipo de procedimiento
+        - **Montos inusualmente bajos** para su categoría
+        - **Gráfico scatter** con umbral y promedio superpuestos
+        - **Tabla descargable** de todos los procedimientos anómalos con
+          la razón específica de cada alerta
+        """)
+
+    with lc3:
+        st.subheader("🔎 Oferentes")
+        st.markdown("""
+        Análisis detallado de los proveedores adjudicados:
+        - **Treemap** de gasto por categoría y oferente
+        - **Top 5 oferentes** por cada categoría de producto
+        - **Concentración por categoría**: dominancia del Top 1 y Top 3
+        - **Oferentes multi-categoría**: proveedores diversificados
+        - **Drill-down** individual por oferente (gráfico + tabla)
+        - **Tabla completa** de oferentes con descarga CSV
+        """)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB: GASTO
+# ══════════════════════════════════════════════════════════════════════════════
+
+with tab_gasto:
+
+    # ── TOP PROVEEDORES ──
+    st.subheader("🏆 Top Proveedores por Monto Adjudicado")
+
+    top_n = st.slider("Proveedores a mostrar", 10, 50, 25, key="prov_slider")
+    top_prov = prov_rank.head(top_n).copy()
+
+    col_chart, col_table = st.columns([3, 2])
+    with col_chart:
+        fig_prov = px.bar(
+            top_prov, y="nombre proveedor", x="monto_total", orientation="h",
+            title=f"Top {top_n} Proveedores (₡)",
+            labels={"monto_total": "Monto (₡)", "nombre proveedor": ""},
+            color="monto_total", color_continuous_scale="Blues",
+        )
+        fig_prov.update_layout(
+            yaxis={"categoryorder": "total ascending"},
+            height=max(450, top_n * 28), coloraxis_showscale=False,
+        )
+        render_plotly_chart(fig_prov, use_container_width=True)
+
+    with col_table:
+        tbl_prov = top_prov[["nombre proveedor", "cédula proveedor", "monto_total",
+                              "ordenes", "tipo proveedor", "tamaño proveedor",
+                              "provincia"]].copy()
+        tbl_prov.columns = ["Proveedor", "Cédula", "Monto Total (₡)", "Órdenes",
+                             "Tipo", "Tamaño", "Provincia"]
+        tbl_prov["Monto Total (₡)"] = tbl_prov["Monto Total (₡)"].apply(fmt_crc)
+        tbl_prov.index = range(1, len(tbl_prov) + 1)
+        render_dataframe(tbl_prov, width="stretch", height=max(450, top_n * 28))
+
+        csv_prov = prov_rank.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Descargar lista completa proveedores",
+                           csv_prov, "proveedores_por_monto.csv", "text/csv")
+
+    st.markdown("---")
+
+    # ── TOP 50 ──
+    st.subheader("💰 Top 50 Adjudicaciones por Monto")
+
+    top50 = proc_summary[proc_summary["monto_total_crc"] > 0].head(50)
+    top50_disp = top50[[
+        "número de procedimiento", "descripción", "categoría", "proveedores",
+        "monto_total_crc", "tipo procedimiento", "modalidad procedimiento",
+        "fecha_adj", "n_contratos",
+    ]].copy()
+    top50_disp.columns = [
+        "Procedimiento", "Descripción", "Categoría", "Proveedor(es)",
+        "Monto (₡)", "Tipo", "Modalidad", "Fecha Adj. Firme", "Contratos",
+    ]
+    top50_disp["Monto (₡)"]       = top50_disp["Monto (₡)"].apply(fmt_crc)
+    top50_disp["Fecha Adj. Firme"] = pd.to_datetime(
+        top50_disp["Fecha Adj. Firme"], errors="coerce"
+    ).dt.strftime("%Y-%m-%d")
+    top50_disp.index = range(1, len(top50_disp) + 1)
+    render_dataframe(top50_disp, width="stretch", height=1200)
+    csv50 = top50_disp.to_csv(index=False).encode("utf-8")
+    st.download_button("📥 Descargar Top 50 (CSV)", csv50,
+                       "top50_adjudicaciones.csv", "text/csv")
+    st.markdown("---")
+
+    # ── TEMPORAL ──
+    st.subheader("📈 Análisis Temporal")
+    col_monthly, col_yearly = st.columns(2)
+
+    with col_monthly:
+        dft = df[df["fecha_adj"].notna()].copy()
+        dft["mes"] = dft["fecha_adj"].dt.to_period("M").astype(str)
+        monthly = (
+            dft.drop_duplicates("número de procedimiento")
+            .groupby("mes")
+            .agg(monto=("monto_total_crc", sum_available), n=("monto_total_crc", "count"))
+            .reset_index()
+        )
+        fig_m = px.bar(monthly, x="mes", y="monto",
+                       title="Monto Adjudicado por Mes",
+                       labels={"mes": "", "monto": "Monto (₡)"})
+        fig_m.update_layout(xaxis_tickangle=-45)
+        render_plotly_chart(fig_m, use_container_width=True)
+
+    with col_yearly:
+        dfy = df[df["fecha_adj"].notna()].copy()
+        dfy["año"] = dfy["fecha_adj"].dt.year.astype(int)
+        yearly = (
+            dfy.drop_duplicates("número de procedimiento")
+            .groupby("año")
+            .agg(monto=("monto_total_crc", sum_available), n=("monto_total_crc", "count"))
+            .reset_index()
+        )
+        fig_y = px.bar(yearly, x="año", y="n",
+                       title="Cantidad de Procedimientos por Año",
+                       labels={"año": "", "n": "Procedimientos"}, text="n")
+        fig_y.update_traces(textposition="outside")
+        render_plotly_chart(fig_y, use_container_width=True)
+
+    st.markdown("---")
+
+    # ── TIPO / MODALIDAD ──
+    st.subheader("📋 Distribución por Tipo y Modalidad")
+    col_tipo, col_mod = st.columns(2)
+
+    with col_tipo:
+        tipo_data = (
+            proc_summary.groupby("tipo procedimiento")
+            .agg(monto=("monto_total_crc", sum_available), n=("monto_total_crc", "count"))
+            .reset_index().sort_values("monto", ascending=False)
+        )
+        fig_t = px.pie(tipo_data, names="tipo procedimiento", values="monto",
+                       title="Monto por Tipo de Procedimiento")
+        render_plotly_chart(fig_t, use_container_width=True)
+        tipo_tbl = tipo_data.copy()
+        tipo_tbl.columns = ["Tipo Procedimiento", "Monto (₡)", "Cantidad"]
+        tipo_tbl["Monto (₡)"] = tipo_tbl["Monto (₡)"].apply(fmt_crc)
+        render_dataframe(tipo_tbl, width="stretch", hide_index=True)
+
+    with col_mod:
+        mod_data = (
+            proc_summary.groupby("modalidad procedimiento")
+            .agg(monto=("monto_total_crc", sum_available), n=("monto_total_crc", "count"))
+            .reset_index().sort_values("monto", ascending=False)
+        )
+        fig_md = px.bar(mod_data, x="modalidad procedimiento", y="monto",
+                        title="Monto por Modalidad",
+                        labels={"modalidad procedimiento": "", "monto": "Monto (₡)"})
+        fig_md.update_layout(xaxis_tickangle=-30)
+        render_plotly_chart(fig_md, use_container_width=True)
+        mod_tbl = mod_data.copy()
+        mod_tbl.columns = ["Modalidad", "Monto (₡)", "Cantidad"]
+        mod_tbl["Monto (₡)"] = mod_tbl["Monto (₡)"].apply(fmt_crc)
+        render_dataframe(mod_tbl, width="stretch", hide_index=True)
+
+    st.markdown("---")
+
+    # ── CATEGORÍA ──
+    st.subheader("🏷️ Distribución por Categoría de Producto")
+    col_cat_chart, col_cat_table = st.columns([3, 2])
+
+    with col_cat_chart:
+        cat_data = (
+            proc_summary.groupby("categoría")
+            .agg(monto=("monto_total_crc", sum_available), n=("monto_total_crc", "count"))
+            .reset_index().sort_values("monto", ascending=False)
+        )
+        fig_cat = px.bar(
+            cat_data, y="categoría", x="monto", orientation="h",
+            title="Monto por Categoría de Producto",
+            labels={"monto": "Monto (₡)", "categoría": ""},
+            color="monto", color_continuous_scale="Viridis",
+        )
+        fig_cat.update_layout(
+            yaxis={"categoryorder": "total ascending"},
+            height=max(400, len(cat_data) * 35), coloraxis_showscale=False,
+        )
+        render_plotly_chart(fig_cat, use_container_width=True)
+
+    with col_cat_table:
+        cat_tbl = cat_data.copy()
+        cat_tbl["pct"] = (cat_tbl["monto"] / cat_tbl["monto"].sum(min_count=1) * 100).round(1)
+        cat_tbl.columns = ["Categoría", "Monto (₡)", "Procedimientos", "% del Total"]
+        cat_tbl["Monto (₡)"] = cat_tbl["Monto (₡)"].apply(fmt_crc)
+        cat_tbl.index = range(1, len(cat_tbl) + 1)
+        render_dataframe(cat_tbl, width="stretch", hide_index=True)
+        csv_cat = cat_data.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Descargar categorías (CSV)", csv_cat,
+                           "categorias_producto.csv", "text/csv")
+
+    st.markdown("---")
+
+    # ── RECURSOS ──
+    st.subheader("⚖️ Análisis de Recursos (Apelaciones)")
+    col_rec_pie, col_rec_year = st.columns(2)
+
+    with col_rec_pie:
+        rec = proc_summary.copy()
+        rec["permite"] = rec["permite recursos"].fillna("Sin dato").str.strip()
+        rec["permite"] = rec["permite"].replace({"": "Sin dato"})
+        rec_cnt = rec["permite"].value_counts().reset_index()
+        rec_cnt.columns = ["Permite Recursos", "Cantidad"]
+        fig_rec = px.pie(
+            rec_cnt, names="Permite Recursos", values="Cantidad",
+            title="¿Permite Recursos?", color="Permite Recursos",
+            color_discrete_map={"Si": "#e67e22", "No": "#2ecc71", "Sin dato": "#95a5a6"},
+        )
+        render_plotly_chart(fig_rec, use_container_width=True)
+
+    with col_rec_year:
+        rec_y = df[df["fecha_adj"].notna()].copy()
+        rec_y["año"] = rec_y["fecha_adj"].dt.year.astype(int)
+        rec_y["permite"] = rec_y["permite recursos"].fillna("Sin dato").str.strip()
+        rec_y["permite"] = rec_y["permite"].replace({"": "Sin dato"})
+        rec_yearly = (
+            rec_y.drop_duplicates("número de procedimiento")
+            .groupby(["año", "permite"]).size().reset_index(name="n")
+        )
+        fig_ry = px.bar(rec_yearly, x="año", y="n", color="permite",
+                        title="Permite Recursos por Año", barmode="stack",
+                        color_discrete_map={"Si": "#e67e22", "No": "#2ecc71", "Sin dato": "#95a5a6"},
+                        labels={"año": "", "n": "Procedimientos", "permite": "Permite Recursos"})
+        render_plotly_chart(fig_ry, use_container_width=True)
+
+    st.markdown("---")
+
+    # ── CONCENTRACIÓN ──
+    st.subheader("🔬 Concentración del Gasto")
+    if len(prov_rank) >= 2:
+        prov_rank_all = prov_rank.copy()
+        prov_rank_all["pct"] = prov_rank_all["monto_total"] / prov_rank_all["monto_total"].sum(min_count=1) * 100
+        prov_rank_all["pct_acum"] = prov_rank_all["pct"].cumsum()
+
+        top10_share = prov_rank_all.head(10)["pct"].sum()
+        top5_share  = prov_rank_all.head(5)["pct"].sum()
+
+        cc1, cc2, cc3 = st.columns(3)
+        cc1.metric("Top 5 proveedores", f"{top5_share:.1f}% del gasto")
+        cc2.metric("Top 10 proveedores", f"{top10_share:.1f}% del gasto")
+        cc3.metric("Total proveedores con montos", f"{len(prov_rank_all):,}")
+
+        fig_conc = px.line(
+            prov_rank_all.head(30), x="nombre proveedor", y="pct_acum",
+            title="Curva de concentración (primeros 30 proveedores)",
+            labels={"nombre proveedor": "", "pct_acum": "% acumulado del gasto"},
+            markers=True,
+        )
+        fig_conc.update_layout(xaxis_tickangle=-45, height=400)
+        render_plotly_chart(fig_conc, use_container_width=True)
+
+    st.markdown("---")
+
+    # ── PLAZOS ──
+    st.subheader("⏱️ Análisis de Plazos (en días)")
+    st.caption("Duración del proceso, ventana de ofertas y vigencia contractual")
+
+    plazo_df = proc_summary.copy()
+    has_proceso  = plazo_df["plazo_proceso_dias"].notna() & (plazo_df["plazo_proceso_dias"] > 0)
+    has_ventana  = plazo_df["ventana_ofertas_dias"].notna() & (plazo_df["ventana_ofertas_dias"] > 0)
+    has_vigencia = plazo_df["vigencia_dias"].notna() & (plazo_df["vigencia_dias"] > 0)
+
+    pk1, pk2, pk3 = st.columns(3)
+    pk1.metric("Plazo promedio del proceso",
+               f"{plazo_df.loc[has_proceso, 'plazo_proceso_dias'].mean():.0f} días"
+               if has_proceso.sum() else "—")
+    pk2.metric("Ventana promedio de ofertas",
+               f"{plazo_df.loc[has_ventana, 'ventana_ofertas_dias'].mean():.0f} días"
+               if has_ventana.sum() else "—")
+    pk3.metric("Vigencia promedio del contrato",
+               f"{plazo_df.loc[has_vigencia, 'vigencia_dias'].mean():.0f} días"
+               if has_vigencia.sum() else "—")
+
+    col_p1, col_p2, col_p3 = st.columns(3)
+
+    with col_p1:
+        data_proc = plazo_df.loc[has_proceso, "plazo_proceso_dias"]
+        if len(data_proc) > 0:
+            fig_pp = px.histogram(
+                data_proc, nbins=40,
+                title="Duración del Proceso (días)",
+                labels={"value": "Días", "count": "Procedimientos"},
+                color_discrete_sequence=["#3498db"],
+            )
+            fig_pp.update_layout(showlegend=False, height=350)
+            render_plotly_chart(fig_pp, use_container_width=True)
+        else:
+            st.info("Sin datos de plazo del proceso.")
+
+    with col_p2:
+        data_vent = plazo_df.loc[has_ventana, "ventana_ofertas_dias"]
+        if len(data_vent) > 0:
+            fig_pv = px.histogram(
+                data_vent, nbins=40,
+                title="Ventana de Ofertas (días)",
+                labels={"value": "Días", "count": "Procedimientos"},
+                color_discrete_sequence=["#2ecc71"],
+            )
+            fig_pv.update_layout(showlegend=False, height=350)
+            render_plotly_chart(fig_pv, use_container_width=True)
+        else:
+            st.info("Sin datos de ventana de ofertas.")
+
+    with col_p3:
+        data_vig = plazo_df.loc[has_vigencia, "vigencia_dias"]
+        if len(data_vig) > 0:
+            fig_pvg = px.histogram(
+                data_vig, nbins=40,
+                title="Vigencia del Contrato (días)",
+                labels={"value": "Días", "count": "Procedimientos"},
+                color_discrete_sequence=["#e67e22"],
+            )
+            fig_pvg.update_layout(showlegend=False, height=350)
+            render_plotly_chart(fig_pvg, use_container_width=True)
+        else:
+            st.info("Sin datos de vigencia contractual.")
+
+    plazo_scatter = plazo_df[has_proceso & (plazo_df["monto_total_crc"] > 0)].copy()
+    if len(plazo_scatter) >= 5:
+        fig_ps = px.scatter(
+            plazo_scatter, x="plazo_proceso_dias", y="monto_total_crc",
+            color="tipo procedimiento",
+            hover_data=["número de procedimiento", "descripción"],
+            title="Plazo del Proceso vs Monto Adjudicado",
+            labels={"plazo_proceso_dias": "Plazo del Proceso (días)",
+                    "monto_total_crc": "Monto (₡)"},
+        )
+        fig_ps.update_layout(height=450)
+        render_plotly_chart(fig_ps, use_container_width=True)
+
+    plazo_tipo = plazo_df[has_proceso].copy()
+    if len(plazo_tipo) >= 5:
+        fig_pb = px.box(
+            plazo_tipo, x="tipo procedimiento", y="plazo_proceso_dias",
+            title="Plazo del Proceso por Tipo de Procedimiento",
+            labels={"tipo procedimiento": "", "plazo_proceso_dias": "Días"},
+            color="tipo procedimiento",
+        )
+        fig_pb.update_layout(height=400, showlegend=False, xaxis_tickangle=-30)
+        render_plotly_chart(fig_pb, use_container_width=True)
+
+    plazo_detail = plazo_df[has_proceso | has_ventana | has_vigencia][[
+        "número de procedimiento", "descripción", "tipo procedimiento",
+        "plazo_proceso_dias", "ventana_ofertas_dias", "vigencia_dias",
+        "monto_total_crc",
+    ]].copy()
+    plazo_detail.columns = ["Procedimiento", "Descripción", "Tipo",
+                            "Plazo Proceso (días)", "Ventana Ofertas (días)",
+                            "Vigencia Contrato (días)", "Monto (₡)"]
+    plazo_detail = plazo_detail.sort_values("Plazo Proceso (días)", ascending=False)
+    plazo_detail["Monto (₡)"] = plazo_detail["Monto (₡)"].apply(fmt_crc)
+    plazo_detail.index = range(1, len(plazo_detail) + 1)
+    render_dataframe(plazo_detail, width="stretch", height=400)
+
+    csv_plazo = plazo_detail.to_csv(index=False).encode("utf-8")
+    st.download_button("📥 Descargar plazos (CSV)", csv_plazo,
+                       "plazos_adjudicaciones.csv", "text/csv")
+
+    st.markdown("---")
+
+    # ── EXPLOSIÓN DE CATEGORÍAS ──
+    st.subheader("🔥 Explosión de Categorías")
+    st.caption("Categorías cuyo gasto ha crecido más rápidamente entre períodos")
+
+    cat_time = proc_summary[
+        proc_summary["fecha_adj"].notna()
+        & proc_summary["categoría"].notna()
+        & (proc_summary["categoría"] != "Sin categoría")
+        & (proc_summary["monto_total_crc"] > 0)
+    ].copy()
+    cat_time["año"] = cat_time["fecha_adj"].dt.year
+
+    cat_years = sorted(cat_time["año"].unique())
+    if len(cat_years) >= 2:
+        # Aggregate: monto and # procedures per category per year
+        cat_yr = (
+            cat_time.groupby(["categoría", "año"])
+            .agg(monto=("monto_total_crc", sum_available), n_procs=("número de procedimiento", "nunique"))
+            .reset_index()
+        )
+
+        # Line chart: evolution of each category
+        fig_cat_evo = px.line(
+            cat_yr, x="año", y="monto", color="categoría",
+            markers=True,
+            title="Evolución del Gasto por Categoría",
+            labels={"año": "Año", "monto": "Monto (₡)", "categoría": "Categoría"},
+        )
+        fig_cat_evo.update_layout(height=450, xaxis=dict(dtick=1))
+        render_plotly_chart(fig_cat_evo, use_container_width=True)
+
+        # Calculate growth: last year vs previous year
+        last_yr = cat_years[-1]
+        prev_yr = cat_years[-2]
+
+        cat_last = cat_yr[cat_yr["año"] == last_yr].set_index("categoría")
+        cat_prev = cat_yr[cat_yr["año"] == prev_yr].set_index("categoría")
+
+        cat_growth = cat_last[["monto", "n_procs"]].join(
+            cat_prev[["monto", "n_procs"]], lsuffix=f"_{last_yr}", rsuffix=f"_{prev_yr}",
+            how="outer",
+        ).fillna(0)
+        cat_growth[f"monto_{last_yr}"] = cat_growth[f"monto_{last_yr}"].astype(float)
+        cat_growth[f"monto_{prev_yr}"] = cat_growth[f"monto_{prev_yr}"].astype(float)
+
+        # Growth %
+        cat_growth["crecimiento_pct"] = np.where(
+            cat_growth[f"monto_{prev_yr}"] > 0,
+            ((cat_growth[f"monto_{last_yr}"] - cat_growth[f"monto_{prev_yr}"])
+             / cat_growth[f"monto_{prev_yr}"] * 100),
+            np.where(cat_growth[f"monto_{last_yr}"] > 0, 999.9, 0),  # new category
+        )
+        cat_growth["cambio_abs"] = cat_growth[f"monto_{last_yr}"] - cat_growth[f"monto_{prev_yr}"]
+        cat_growth = cat_growth.sort_values("crecimiento_pct", ascending=False).reset_index()
+
+        # Flag "explosions": growth > 100% or new category with significant spend
+        median_monto = cat_growth[f"monto_{last_yr}"].median()
+        cat_growth["explosión"] = (
+            (cat_growth["crecimiento_pct"] > 100) |
+            ((cat_growth[f"monto_{prev_yr}"] == 0)
+             & (cat_growth[f"monto_{last_yr}"] > median_monto))
+        )
+
+        n_explosions = cat_growth["explosión"].sum()
+        max_growth = cat_growth["crecimiento_pct"].max()
+        max_change = cat_growth["cambio_abs"].max()
+
+        ek1, ek2, ek3 = st.columns(3)
+        ek1.metric("Categorías con explosión de gasto", f"{n_explosions}")
+        ek2.metric("Mayor crecimiento", f"{max_growth:+,.1f}%" if max_growth < 999.9
+                   else "Nueva categoría")
+        ek3.metric("Mayor incremento absoluto", fmt_crc(max_change))
+
+        # Bar chart: growth % by category (sorted), with explosions in red
+        fig_cat_growth = px.bar(
+            cat_growth.sort_values("crecimiento_pct", ascending=True),
+            x="crecimiento_pct", y="categoría",
+            color="explosión",
+            color_discrete_map={True: "#e74c3c", False: "#3498db"},
+            hover_data=[f"monto_{prev_yr}", f"monto_{last_yr}", "cambio_abs",
+                        f"n_procs_{last_yr}", f"n_procs_{prev_yr}"],
+            title=f"Crecimiento del Gasto por Categoría: {prev_yr} → {last_yr}",
+            labels={
+                "crecimiento_pct": "Crecimiento (%)",
+                "categoría": "",
+                "explosión": "Explosión (>100%)",
+                f"monto_{prev_yr}": f"Monto {prev_yr} (₡)",
+                f"monto_{last_yr}": f"Monto {last_yr} (₡)",
+                "cambio_abs": "Cambio Absoluto (₡)",
+                f"n_procs_{last_yr}": f"# Procs {last_yr}",
+                f"n_procs_{prev_yr}": f"# Procs {prev_yr}",
+            },
+            orientation="h",
+        )
+        fig_cat_growth.add_vline(x=100, line_dash="dash", line_color="red",
+                                 annotation_text="Umbral 100%")
+        fig_cat_growth.add_vline(x=0, line_dash="dot", line_color="gray")
+        fig_cat_growth.update_layout(height=max(400, len(cat_growth) * 35), showlegend=True)
+        render_plotly_chart(fig_cat_growth, use_container_width=True)
+
+        # Scatter: absolute change vs growth %, sized by current spend
+        fig_cat_scatter = px.scatter(
+            cat_growth, x="crecimiento_pct", y="cambio_abs",
+            size=f"monto_{last_yr}", color="explosión",
+            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
+            hover_data=["categoría", f"monto_{prev_yr}", f"monto_{last_yr}"],
+            title=f"Crecimiento % vs Incremento Absoluto ({prev_yr} → {last_yr})",
+            labels={
+                "crecimiento_pct": "Crecimiento (%)",
+                "cambio_abs": "Cambio Absoluto (₡)",
+                f"monto_{last_yr}": f"Monto {last_yr} (₡)",
+                "explosión": "Explosión",
+            },
+            text="categoría",
+        )
+        fig_cat_scatter.update_traces(textposition="top center", textfont_size=9,
+                                      marker=dict(sizemin=5))
+        fig_cat_scatter.add_vline(x=100, line_dash="dash", line_color="red",
+                                  annotation_text="100%")
+        fig_cat_scatter.add_hline(y=0, line_dash="dot", line_color="gray")
+        fig_cat_scatter.update_layout(height=500, showlegend=True)
+        render_plotly_chart(fig_cat_scatter, use_container_width=True)
+
+        # Detail table
+        cat_tbl = cat_growth[[
+            "categoría", f"monto_{prev_yr}", f"monto_{last_yr}",
+            "cambio_abs", "crecimiento_pct",
+            f"n_procs_{prev_yr}", f"n_procs_{last_yr}", "explosión",
+        ]].copy()
+        cat_tbl.columns = [
+            "Categoría", f"Monto {prev_yr} (₡)", f"Monto {last_yr} (₡)",
+            "Cambio Absoluto (₡)", "Crecimiento (%)",
+            f"# Procs {prev_yr}", f"# Procs {last_yr}", "Explosión",
+        ]
+        cat_tbl[f"Monto {prev_yr} (₡)"] = cat_tbl[f"Monto {prev_yr} (₡)"].apply(fmt_crc)
+        cat_tbl[f"Monto {last_yr} (₡)"] = cat_tbl[f"Monto {last_yr} (₡)"].apply(fmt_crc)
+        cat_tbl["Cambio Absoluto (₡)"] = cat_tbl["Cambio Absoluto (₡)"].apply(fmt_crc)
+        cat_tbl["Explosión"] = cat_tbl["Explosión"].map({True: "🔥 Sí", False: ""})
+        cat_tbl.index = range(1, len(cat_tbl) + 1)
+        render_dataframe(cat_tbl, width="stretch", height=400)
+
+        csv_cat_exp = cat_tbl.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Descargar explosión de categorías (CSV)", csv_cat_exp,
+                           "explosion_categorias.csv", "text/csv")
+    else:
+        st.info("Se requieren al menos 2 años de datos para analizar explosión de categorías.")
+
+    st.markdown("---")
+
+    # ── DETALLE COMPLETO ──
+    st.subheader("📑 Detalle Completo")
+
+    detail = proc_summary[[
+        "número de procedimiento", "descripción", "categoría", "proveedores",
+        "monto_total_crc", "tipo procedimiento", "modalidad procedimiento",
+        "fecha_adj", "desierto", "permite recursos", "n_contratos",
+    ]].copy()
+    detail.columns = [
+        "Procedimiento", "Descripción", "Categoría", "Proveedor(es)",
+        "Monto (₡)", "Tipo", "Modalidad",
+        "Fecha Adj. Firme", "Desierto", "Recursos", "Contratos",
+    ]
+    detail = detail.sort_values("Monto (₡)", ascending=False)
+    detail["Monto (₡)"]       = detail["Monto (₡)"].apply(fmt_crc)
+    detail["Fecha Adj. Firme"] = pd.to_datetime(
+        detail["Fecha Adj. Firme"], errors="coerce"
+    ).dt.strftime("%Y-%m-%d")
+    detail.index = range(1, len(detail) + 1)
+
+    render_dataframe(detail, width="stretch", height=600)
+    csv_all = detail.to_csv(index=False).encode("utf-8")
+    st.download_button("📥 Descargar todo (CSV)", csv_all,
+                       "adjudicaciones_completo.csv", "text/csv")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB: ANOMALÍAS
+# ══════════════════════════════════════════════════════════════════════════════
+
+with tab_anomalias:
+    st.subheader("🚨 Anomalías Detectadas")
+    st.caption("Procedimientos con montos estadísticamente atípicos o patrones inusuales")
+
+    with_amounts = proc_summary[proc_summary["monto_total_crc"] > 0].copy()
+
+    if len(with_amounts) >= 10:
+        mean_amt = with_amounts["monto_total_crc"].mean()
+        std_amt  = with_amounts["monto_total_crc"].std()
+        threshold_high = mean_amt + 2 * std_amt
+
+        type_stats = with_amounts.groupby("tipo procedimiento")["monto_total_crc"].agg(["mean", "std"]).reset_index()
+        type_stats.columns = ["tipo procedimiento", "type_mean", "type_std"]
+        with_amounts = with_amounts.merge(type_stats, on="tipo procedimiento", how="left")
+        with_amounts["type_std"] = with_amounts["type_std"].fillna(0)
+
+        flags = []
+        for _, row in with_amounts.iterrows():
+            reasons = []
+            amt = row["monto_total_crc"]
+            if amt > threshold_high:
+                reasons.append(f"Monto excede 2σ global (>{fmt_crc(threshold_high)})")
+            if row["type_std"] > 0 and amt > row["type_mean"] + 2 * row["type_std"]:
+                reasons.append(f"Monto excede 2σ para {row['tipo procedimiento']}")
+            if row["type_std"] > 0 and amt < row["type_mean"] - 1.5 * row["type_std"] and amt > 0:
+                reasons.append("Monto inusualmente bajo para su tipo")
+            flags.append(" | ".join(reasons) if reasons else "")
+        with_amounts["anomalía"] = flags
+
+        anomalies = with_amounts[with_amounts["anomalía"] != ""].sort_values("monto_total_crc", ascending=False)
+
+        col_anom_kpi1, col_anom_kpi2, col_anom_kpi3 = st.columns(3)
+        col_anom_kpi1.metric("Anomalías detectadas", f"{len(anomalies):,}")
+        col_anom_kpi2.metric("Umbral global 2σ", fmt_crc(threshold_high))
+        col_anom_kpi3.metric("% del total", f"{len(anomalies)/len(with_amounts)*100:.1f}%")
+
+        with_amounts["es_anomalía"] = with_amounts["anomalía"] != ""
+        fig_anom = px.scatter(
+            with_amounts, x="fecha_adj", y="monto_total_crc",
+            color="es_anomalía",
+            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
+            hover_data=["número de procedimiento", "descripción", "proveedores"],
+            title="Monto por Procedimiento (anomalías en rojo)",
+            labels={"fecha_adj": "Fecha", "monto_total_crc": "Monto (₡)",
+                    "es_anomalía": "Anomalía"},
+        )
+        fig_anom.add_hline(y=threshold_high, line_dash="dash", line_color="red",
+                           annotation_text=f"Umbral 2σ: {fmt_crc(threshold_high)}")
+        fig_anom.add_hline(y=mean_amt, line_dash="dot", line_color="blue",
+                           annotation_text=f"Promedio: {fmt_crc(mean_amt)}")
+        fig_anom.update_layout(height=500)
+        render_plotly_chart(fig_anom, use_container_width=True)
+
+        if len(anomalies) > 0:
+            anom_disp = anomalies[[
+                "número de procedimiento", "descripción", "proveedores",
+                "monto_total_crc", "tipo procedimiento", "fecha_adj",
+                "vigencia_dias", "anomalía",
+            ]].copy()
+            anom_disp.columns = ["Procedimiento", "Descripción", "Proveedor(es)",
+                                 "Monto (₡)", "Tipo", "Fecha",
+                                 "Vigencia Contrato (días)", "Razón"]
+            anom_disp["Monto/Día (₡)"] = np.where(
+                anom_disp["Vigencia Contrato (días)"].notna() & (anom_disp["Vigencia Contrato (días)"] > 0),
+                anomalies["monto_total_crc"] / anom_disp["Vigencia Contrato (días)"],
+                np.nan,
+            )
+            anom_disp["Monto/Día (₡)"] = anom_disp["Monto/Día (₡)"].apply(
+                lambda v: fmt_crc(v) if pd.notna(v) else "—"
+            )
+            anom_disp["Monto (₡)"] = anom_disp["Monto (₡)"].apply(fmt_crc)
+            anom_disp["Fecha"] = pd.to_datetime(anom_disp["Fecha"], errors="coerce").dt.strftime("%Y-%m-%d")
+            anom_disp.index = range(1, len(anom_disp) + 1)
+            render_dataframe(anom_disp, width="stretch", height=500)
+
+            csv_anom = anom_disp.to_csv(index=False).encode("utf-8")
+            st.download_button("📥 Descargar anomalías (CSV)", csv_anom,
+                               "anomalias_adjudicaciones.csv", "text/csv")
+        else:
+            st.info("No se detectaron anomalías con los filtros actuales.")
+    else:
+        st.info("Datos insuficientes para detectar anomalías.")
+
+    st.markdown("---")
+
+    # ── ANOMALÍAS DE PLAZOS ──
+    st.subheader("⏱️ Anomalías de Plazos")
+    st.caption("Procedimientos cuya duración es estadísticamente atípica para su tipo")
+
+    plazo_anom = proc_summary[
+        proc_summary["plazo_proceso_dias"].notna() & (proc_summary["plazo_proceso_dias"] > 0)
+    ].copy()
+
+    if len(plazo_anom) >= 10:
+        # Stats per tipo procedimiento
+        plazo_type_stats = (
+            plazo_anom.groupby("tipo procedimiento")["plazo_proceso_dias"]
+            .agg(["mean", "std", "median"]).reset_index()
+        )
+        plazo_type_stats.columns = ["tipo procedimiento", "plazo_mean", "plazo_std", "plazo_median"]
+        plazo_anom = plazo_anom.merge(plazo_type_stats, on="tipo procedimiento", how="left")
+        plazo_anom["plazo_std"] = plazo_anom["plazo_std"].fillna(0)
+
+        # Global stats
+        global_mean = plazo_anom["plazo_proceso_dias"].mean()
+        global_std  = plazo_anom["plazo_proceso_dias"].std()
+
+        # Flag anomalies
+        plazo_flags = []
+        for _, row in plazo_anom.iterrows():
+            reasons = []
+            d = row["plazo_proceso_dias"]
+            # Globally too long
+            if d > global_mean + 2 * global_std:
+                reasons.append(f"Plazo excede 2σ global (>{global_mean + 2*global_std:.0f} días)")
+            # Too long for its type
+            if row["plazo_std"] > 0 and d > row["plazo_mean"] + 2 * row["plazo_std"]:
+                reasons.append(f"Plazo excede 2σ para {row['tipo procedimiento']}")
+            # Unusually short for its type
+            if row["plazo_std"] > 0 and d < row["plazo_mean"] - 1.5 * row["plazo_std"] and d > 0:
+                reasons.append("Plazo inusualmente corto para su tipo")
+            # Very fast adjudicación (< 3 days) with high amount
+            if d <= 3 and row["monto_total_crc"] > global_mean:
+                reasons.append(f"Adjudicado en {d:.0f} días con monto alto")
+            # Check ventana de ofertas vs plazo
+            v = row.get("ventana_ofertas_dias")
+            if pd.notna(v) and v > 0 and d > 0 and v / d > 0.9:
+                reasons.append("Ventana de ofertas ≈ plazo total (adjudicación casi inmediata)")
+            plazo_flags.append(" | ".join(reasons) if reasons else "")
+        plazo_anom["anomalía_plazo"] = plazo_flags
+
+        plazo_anomalies = plazo_anom[plazo_anom["anomalía_plazo"] != ""].sort_values(
+            "plazo_proceso_dias", ascending=False
+        )
+
+        # KPIs
+        ak1, ak2, ak3 = st.columns(3)
+        ak1.metric("Anomalías de plazo detectadas", f"{len(plazo_anomalies):,}")
+        ak2.metric("Plazo promedio global", f"{global_mean:.0f} días")
+        ak3.metric("Umbral global 2σ", f"{global_mean + 2*global_std:.0f} días")
+
+        # Scatter: plazo vs monto, anomalies highlighted
+        plazo_anom["es_anomalía_plazo"] = plazo_anom["anomalía_plazo"] != ""
+        fig_plazo_anom = px.scatter(
+            plazo_anom.dropna(subset=["monto_total_crc"]), x="plazo_proceso_dias", y="monto_total_crc",
+            color="es_anomalía_plazo",
+            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
+            size="monto_total_crc",
+            hover_data=["número de procedimiento", "descripción", "tipo procedimiento",
+                        "ventana_ofertas_dias", "vigencia_dias"],
+            title="Plazo del Proceso vs Monto (anomalías de plazo en rojo)",
+            labels={"plazo_proceso_dias": "Plazo del Proceso (días)",
+                    "monto_total_crc": "Monto (₡)",
+                    "es_anomalía_plazo": "Anomalía"},
+        )
+        fig_plazo_anom.add_vline(
+            x=global_mean + 2 * global_std, line_dash="dash", line_color="red",
+            annotation_text=f"Umbral 2σ: {global_mean + 2*global_std:.0f}d"
+        )
+        fig_plazo_anom.add_vline(
+            x=global_mean, line_dash="dot", line_color="blue",
+            annotation_text=f"Promedio: {global_mean:.0f}d"
+        )
+        fig_plazo_anom.update_layout(height=550)
+        fig_plazo_anom.update_traces(marker=dict(sizemin=4, sizeref=2.*max(plazo_anom["monto_total_crc"].max(), 1)/(40.**2)))
+        render_plotly_chart(fig_plazo_anom, use_container_width=True)
+
+        # Box plot: plazo by tipo, with anomalies marked
+        fig_box_plazo = px.box(
+            plazo_anom, x="tipo procedimiento", y="plazo_proceso_dias",
+            color="tipo procedimiento",
+            points="outliers",
+            title="Distribución de Plazos por Tipo (outliers visibles)",
+            labels={"tipo procedimiento": "", "plazo_proceso_dias": "Días"},
+        )
+        fig_box_plazo.update_layout(height=400, showlegend=False, xaxis_tickangle=-30)
+        render_plotly_chart(fig_box_plazo, use_container_width=True)
+
+        # Fast-track analysis: very short plazos with high amounts
+        fast_track = plazo_anom[
+            (plazo_anom["plazo_proceso_dias"] <= 7) & (plazo_anom["monto_total_crc"] > 0)
+        ].sort_values("monto_total_crc", ascending=False)
+
+        if len(fast_track) > 0:
+            st.markdown("---")
+            st.subheader("⚡ Adjudicaciones Rápidas (≤ 7 días)")
+            st.caption(f"{len(fast_track)} procedimientos adjudicados en 7 días o menos")
+
+            fast_disp = fast_track[[
+                "número de procedimiento", "descripción", "tipo procedimiento",
+                "plazo_proceso_dias", "ventana_ofertas_dias", "monto_total_crc",
+                "proveedores",
+            ]].head(30).copy()
+            fast_disp.columns = ["Procedimiento", "Descripción", "Tipo",
+                                 "Plazo (días)", "Ventana Ofertas (días)",
+                                 "Monto (₡)", "Proveedor(es)"]
+            fast_disp["Monto (₡)"] = fast_disp["Monto (₡)"].apply(fmt_crc)
+            fast_disp.index = range(1, len(fast_disp) + 1)
+            render_dataframe(fast_disp, width="stretch", height=400)
+
+        # Full anomaly table
+        if len(plazo_anomalies) > 0:
+            st.markdown("---")
+            pa_disp = plazo_anomalies[[
+                "número de procedimiento", "descripción", "tipo procedimiento",
+                "plazo_proceso_dias", "ventana_ofertas_dias", "vigencia_dias",
+                "monto_total_crc", "anomalía_plazo",
+            ]].copy()
+            pa_disp.columns = ["Procedimiento", "Descripción", "Tipo",
+                               "Plazo Proceso (días)", "Ventana Ofertas (días)",
+                               "Vigencia (días)", "Monto (₡)", "Razón"]
+            pa_disp["Monto (₡)"] = pa_disp["Monto (₡)"].apply(fmt_crc)
+            pa_disp.index = range(1, len(pa_disp) + 1)
+            render_dataframe(pa_disp, width="stretch", height=500)
+
+            csv_pa = pa_disp.to_csv(index=False).encode("utf-8")
+            st.download_button("📥 Descargar anomalías de plazo (CSV)", csv_pa,
+                               "anomalias_plazos.csv", "text/csv")
+    else:
+        st.info("Datos insuficientes de plazos para detectar anomalías.")
+
+    st.markdown("---")
+
+    # ── CONCENTRACIÓN DE PROVEEDORES POR CATEGORÍA ──
+    st.subheader("🏢 Concentración Anómala de Proveedores por Categoría")
+    st.caption("Categorías donde un solo proveedor acapara una proporción desproporcionada del monto")
+
+    op_cat = op_filtered[
+        (op_filtered["monto_crc"] > 0) & op_filtered["categoría"].notna()
+        & (op_filtered["categoría"] != "Sin categoría")
+    ].copy()
+
+    if len(op_cat) >= 20:
+        # Total per category
+        cat_totals = op_cat.groupby("categoría").agg(
+            monto_cat=("monto_crc", sum_available),
+            n_proveedores=("cédula proveedor", "nunique"),
+            n_contratos=("número procedimiento", "nunique"),
+        ).reset_index()
+        cat_totals = cat_totals[cat_totals["monto_cat"] > 0]
+
+        # Top proveedor per category
+        prov_cat = op_cat.groupby(["categoría", "cédula proveedor", "nombre proveedor"]).agg(
+            monto_prov=("monto_crc", sum_available),
+            n_contratos_prov=("número procedimiento", "nunique"),
+        ).reset_index()
+        idx_top = prov_cat.groupby("categoría")["monto_prov"].idxmax()
+        top_prov = prov_cat.loc[idx_top]
+
+        conc = cat_totals.merge(
+            top_prov[["categoría", "nombre proveedor", "cédula proveedor",
+                       "monto_prov", "n_contratos_prov"]],
+            on="categoría", how="left",
+        )
+        conc["pct_concentración"] = (conc["monto_prov"] / conc["monto_cat"] * 100).round(1)
+
+        # HHI per category
+        def calc_hhi(grp):
+            shares = grp["monto_crc"] / grp["monto_crc"].sum(min_count=1) * 100
+            return (shares ** 2).sum()
+        hhi_cat = op_cat.groupby("categoría").apply(calc_hhi, include_groups=False).reset_index()
+        hhi_cat.columns = ["categoría", "hhi"]
+        conc = conc.merge(hhi_cat, on="categoría", how="left")
+
+        # Flag anomalies: top provider > 60% OR HHI > 4000 (highly concentrated)
+        # OR only 1 provider in category with significant amount
+        conc["es_anomalía"] = (
+            (conc["pct_concentración"] > 60) |
+            (conc["hhi"] > 4000) |
+            ((conc["n_proveedores"] == 1) & (conc["n_contratos"] >= 3))
+        )
+        conc = conc.sort_values("pct_concentración", ascending=False)
+
+        anomalías_conc = conc[conc["es_anomalía"]]
+        n_anom_conc = len(anomalías_conc)
+        avg_conc = conc["pct_concentración"].mean()
+        max_conc = conc["pct_concentración"].max()
+
+        ck1, ck2, ck3 = st.columns(3)
+        ck1.metric("Categorías con concentración anómala", f"{n_anom_conc}")
+        ck2.metric("Concentración promedio del top proveedor", f"{avg_conc:.1f}%")
+        ck3.metric("Mayor concentración", f"{max_conc:.1f}%")
+
+        # Bar chart: concentration % per category, colored by anomaly
+        fig_conc_bar = px.bar(
+            conc.sort_values("pct_concentración", ascending=True),
+            x="pct_concentración", y="categoría",
+            color="es_anomalía",
+            color_discrete_map={True: "#e74c3c", False: "#3498db"},
+            hover_data=["nombre proveedor", "monto_prov", "monto_cat",
+                        "n_proveedores", "hhi"],
+            title="% del Monto Concentrado en el Proveedor Principal (por Categoría)",
+            labels={"pct_concentración": "Concentración (%)",
+                    "categoría": "",
+                    "es_anomalía": "Anomalía",
+                    "nombre proveedor": "Proveedor principal",
+                    "monto_prov": "Monto proveedor (₡)",
+                    "monto_cat": "Monto categoría (₡)",
+                    "n_proveedores": "# Proveedores",
+                    "hhi": "HHI"},
+            orientation="h",
+        )
+        fig_conc_bar.add_vline(x=60, line_dash="dash", line_color="red",
+                               annotation_text="Umbral 60%")
+        fig_conc_bar.update_layout(height=max(400, len(conc) * 35), showlegend=True)
+        render_plotly_chart(fig_conc_bar, use_container_width=True)
+
+        # Scatter: HHI vs number of providers, sized by monto
+        fig_hhi = px.scatter(
+            conc, x="n_proveedores", y="hhi",
+            size="monto_cat", color="es_anomalía",
+            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
+            hover_data=["categoría", "nombre proveedor", "pct_concentración"],
+            title="Índice HHI vs Número de Proveedores por Categoría",
+            labels={"n_proveedores": "# Proveedores en la Categoría",
+                    "hhi": "Índice HHI",
+                    "monto_cat": "Monto Total (₡)",
+                    "es_anomalía": "Anomalía"},
+        )
+        fig_hhi.add_hline(y=4000, line_dash="dash", line_color="red",
+                          annotation_text="HHI > 4000: Alta concentración")
+        fig_hhi.add_hline(y=2500, line_dash="dot", line_color="orange",
+                          annotation_text="HHI > 2500: Moderada")
+        fig_hhi.update_layout(height=500)
+        fig_hhi.update_traces(marker=dict(sizemin=6,
+                              sizeref=2.*max(conc["monto_cat"])/(40.**2)))
+        render_plotly_chart(fig_hhi, use_container_width=True)
+
+        # Detail table of anomalous categories
+        if n_anom_conc > 0:
+            st.markdown("#### Detalle de Categorías con Concentración Anómala")
+            conc_disp = anomalías_conc[[
+                "categoría", "nombre proveedor", "pct_concentración",
+                "monto_prov", "monto_cat", "n_proveedores", "n_contratos",
+                "n_contratos_prov", "hhi",
+            ]].copy()
+            conc_disp.columns = [
+                "Categoría", "Proveedor Principal", "Concentración (%)",
+                "Monto Proveedor (₡)", "Monto Categoría (₡)",
+                "# Proveedores", "# Contratos Total",
+                "# Contratos Proveedor", "HHI",
+            ]
+            conc_disp["Monto Proveedor (₡)"] = conc_disp["Monto Proveedor (₡)"].apply(fmt_crc)
+            conc_disp["Monto Categoría (₡)"] = conc_disp["Monto Categoría (₡)"].apply(fmt_crc)
+            conc_disp["HHI"] = conc_disp["HHI"].round(0).astype(int)
+            conc_disp.index = range(1, len(conc_disp) + 1)
+            render_dataframe(conc_disp, width="stretch", height=400)
+
+            csv_conc = conc_disp.to_csv(index=False).encode("utf-8")
+            st.download_button("📥 Descargar concentración anómala (CSV)", csv_conc,
+                               "concentracion_anomala_categorias.csv", "text/csv")
+    else:
+        st.info("Datos insuficientes para analizar concentración por categoría.")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB: OFERENTES
+# ══════════════════════════════════════════════════════════════════════════════
+
+with tab_oferentes:
+
+    op_ofer = op_filtered[op_filtered["monto_crc"] > 0].copy()
+    op_ofer["nombre proveedor"] = op_ofer["nombre proveedor"].fillna(op_ofer["cédula proveedor"])
+    op_ofer["categoría"] = op_ofer["categoría"].fillna("Sin categoría")
+
+    prov_agg = (
+        op_ofer.groupby(["cédula proveedor", "nombre proveedor", "tipo proveedor",
+                         "tamaño proveedor", "provincia"])
+        .agg(
+            monto_total=("monto_crc", sum_available),
+            n_ordenes=("monto_crc", "count"),
+            n_procedimientos=("número procedimiento", "nunique"),
+            n_categorias=("categoría", "nunique"),
+        )
+        .reset_index()
+        .sort_values("monto_total", ascending=False)
+    )
+
+    prov_cat = (
+        op_ofer.groupby(["nombre proveedor", "cédula proveedor", "categoría"])
+        .agg(monto=("monto_crc", sum_available), ordenes=("monto_crc", "count"),
+             procedimientos=("número procedimiento", "nunique"))
+        .reset_index()
+        .sort_values("monto", ascending=False)
+    )
+
+    total_ofer = prov_agg["cédula proveedor"].nunique()
+    total_gasto = prov_agg["monto_total"].sum(min_count=1)
+    avg_gasto = prov_agg["monto_total"].mean() if len(prov_agg) else 0
+    cats_activas = op_ofer["categoría"].nunique()
+
+    st.caption(f"Datos filtrados · **{total_ofer:,}** oferentes · **{cats_activas}** categorías")
+    st.markdown("---")
+
+    ok1, ok2, ok3, ok4 = st.columns(4)
+    ok1.metric("Oferentes", f"{total_ofer:,}")
+    ok2.metric("Gasto Total (₡)", fmt_crc(total_gasto))
+    ok3.metric("Gasto Promedio / Oferente", fmt_crc(avg_gasto))
+    ok4.metric("Categorías Activas", f"{cats_activas}")
+    st.markdown("---")
+
+    # ── 1. TREEMAP ──
+    st.subheader("🗺️ Gasto por Oferente y Categoría")
+    treemap_data = prov_cat[prov_cat["monto"] > 0].copy()
+    treemap_top = treemap_data.sort_values("monto", ascending=False).head(100)
+
+    fig_tree = px.treemap(
+        treemap_top, path=["categoría", "nombre proveedor"], values="monto",
+        title="Distribución del gasto: Categoría → Oferente (Top 100 combinaciones)",
+        color="monto", color_continuous_scale="YlOrRd",
+    )
+    fig_tree.update_layout(height=600)
+    render_plotly_chart(fig_tree, use_container_width=True)
+    st.markdown("---")
+
+    # ── 2. TOP OFERENTES POR CATEGORÍA ──
+    st.subheader("🏅 Top Oferentes por Categoría")
+    cat_totals = prov_cat.groupby("categoría")["monto"].sum(min_count=1).reset_index()
+    cat_totals.columns = ["categoría", "monto_cat_total"]
+    prov_cat_pct = prov_cat.merge(cat_totals, on="categoría")
+    prov_cat_pct["pct_cat"] = (prov_cat_pct["monto"] / prov_cat_pct["monto_cat_total"] * 100).round(1)
+
+    top_per_cat = (
+        prov_cat_pct.sort_values(["categoría", "monto"], ascending=[True, False])
+        .groupby("categoría").head(5)
+    )
+
+    fig_top_cat = px.bar(
+        top_per_cat, x="monto", y="nombre proveedor", color="categoría",
+        facet_col="categoría", facet_col_wrap=3, orientation="h",
+        title="Top 5 Oferentes por Categoría",
+        labels={"monto": "Monto (₡)", "nombre proveedor": ""},
+    )
+    fig_top_cat.update_layout(
+        height=max(500, (top_per_cat["categoría"].nunique() // 3 + 1) * 300),
+        showlegend=False,
+    )
+    fig_top_cat.for_each_yaxis(lambda y: y.update(categoryorder="total ascending"))
+    fig_top_cat.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1][:25]))
+    render_plotly_chart(fig_top_cat, use_container_width=True)
+    st.markdown("---")
+
+    # ── 3. CONCENTRACIÓN POR CATEGORÍA ──
+    st.subheader("📊 Concentración del Gasto por Categoría")
+    st.caption("Porcentaje del gasto de cada categoría controlado por el Top 1 y Top 3 oferentes")
+
+    conc_rows = []
+    for cat, grp in prov_cat.groupby("categoría"):
+        grp_sorted = grp.sort_values("monto", ascending=False)
+        cat_total = grp_sorted["monto"].sum(min_count=1)
+        if cat_total == 0:
+            continue
+        top1 = grp_sorted.head(1)["monto"].sum(min_count=1) / cat_total * 100
+        top3 = grp_sorted.head(3)["monto"].sum(min_count=1) / cat_total * 100
+        n_ofer = len(grp_sorted)
+        lider = grp_sorted.iloc[0]["nombre proveedor"]
+        conc_rows.append({
+            "Categoría": cat, "Gasto Total": cat_total,
+            "Top 1 (%)": round(top1, 1), "Top 3 (%)": round(top3, 1),
+            "# Oferentes": n_ofer, "Líder": lider,
+        })
+
+    conc_df = pd.DataFrame(conc_rows).sort_values("Gasto Total", ascending=False)
+
+    col_conc_chart, col_conc_tbl = st.columns([3, 2])
+    with col_conc_chart:
+        fig_conc_cat = px.bar(
+            conc_df, y="Categoría", x=["Top 1 (%)", "Top 3 (%)"],
+            orientation="h", barmode="overlay",
+            title="Concentración: Top 1 vs Top 3 oferentes por categoría",
+            labels={"value": "% del gasto", "Categoría": ""},
+            color_discrete_sequence=["#e74c3c", "#3498db"],
+        )
+        fig_conc_cat.update_layout(
+            yaxis={"categoryorder": "total ascending"},
+            height=max(400, len(conc_df) * 35), legend_title_text="",
+        )
+        render_plotly_chart(fig_conc_cat, use_container_width=True)
+
+    with col_conc_tbl:
+        conc_disp = conc_df.copy()
+        conc_disp["Gasto Total"] = conc_disp["Gasto Total"].apply(fmt_crc)
+        conc_disp.index = range(1, len(conc_disp) + 1)
+        render_dataframe(conc_disp, width="stretch", hide_index=True)
+
+    st.markdown("---")
+
+    # ── 4. MULTI-CATEGORÍA ──
+    st.subheader("🔗 Oferentes Multi-Categoría")
+    st.caption("Proveedores que participan en múltiples categorías de gasto")
+
+    multi_cat = prov_agg[prov_agg["n_categorias"] >= 2].sort_values(
+        "n_categorias", ascending=False
+    ).head(30).copy()
+
+    if len(multi_cat) > 0:
+        fig_multi = px.scatter(
+            multi_cat, x="n_categorias", y="monto_total",
+            size="n_procedimientos", color="tipo proveedor",
+            hover_data=["nombre proveedor", "provincia"],
+            title="Oferentes por # de categorías vs monto total",
+            labels={"n_categorias": "Categorías", "monto_total": "Monto Total (₡)",
+                    "n_procedimientos": "Procedimientos"},
+        )
+        fig_multi.update_layout(height=500)
+        render_plotly_chart(fig_multi, use_container_width=True)
+
+        multi_tbl = multi_cat[["nombre proveedor", "cédula proveedor", "n_categorias",
+                                "n_procedimientos", "monto_total", "tipo proveedor",
+                                "tamaño proveedor"]].copy()
+        multi_tbl.columns = ["Proveedor", "Cédula", "Categorías", "Procedimientos",
+                              "Monto Total (₡)", "Tipo", "Tamaño"]
+        multi_tbl["Monto Total (₡)"] = multi_tbl["Monto Total (₡)"].apply(fmt_crc)
+        multi_tbl.index = range(1, len(multi_tbl) + 1)
+        render_dataframe(multi_tbl, width="stretch")
+    else:
+        st.info("No hay oferentes que participen en múltiples categorías con los filtros actuales.")
+
+    st.markdown("---")
+
+    # ── 5. DETALLE OFERENTE ──
+    st.subheader("🔍 Detalle por Oferente")
+
+    top_list = prov_agg.head(50)["nombre proveedor"].tolist()
+    sel_ofer = st.selectbox("Seleccione un oferente", top_list,
+                            index=0 if top_list else None)
+
+    if sel_ofer:
+        ofer_data = prov_cat[prov_cat["nombre proveedor"] == sel_ofer].copy()
+        ofer_total = ofer_data["monto"].sum(min_count=1)
+
+        do1, do2, do3 = st.columns(3)
+        do1.metric("Monto Total", fmt_crc(ofer_total))
+        do2.metric("Categorías", f"{ofer_data['categoría'].nunique()}")
+        do3.metric("Procedimientos", f"{ofer_data['procedimientos'].sum()}")
+
+        col_ofer_pie, col_ofer_tbl = st.columns([3, 2])
+
+        with col_ofer_pie:
+            fig_ofer = px.pie(
+                ofer_data, names="categoría", values="monto",
+                title=f"Distribución del gasto — {sel_ofer[:50]}",
+            )
+            render_plotly_chart(fig_ofer, use_container_width=True)
+
+        with col_ofer_tbl:
+            ofer_disp = ofer_data[["categoría", "monto", "ordenes", "procedimientos"]].copy()
+            ofer_disp["pct"] = (ofer_disp["monto"] / ofer_disp["monto"].sum(min_count=1) * 100).round(1)
+            ofer_disp.columns = ["Categoría", "Monto (₡)", "Órdenes", "Procedimientos", "% del Total"]
+            ofer_disp = ofer_disp.sort_values("Monto (₡)", ascending=False)
+            ofer_disp["Monto (₡)"] = ofer_disp["Monto (₡)"].apply(fmt_crc)
+            ofer_disp.index = range(1, len(ofer_disp) + 1)
+            render_dataframe(ofer_disp, width="stretch", hide_index=True)
+
+    st.markdown("---")
+
+    # ── Full oferente table ──
+    st.subheader("📋 Tabla Completa de Oferentes")
+    ofer_full = prov_agg[["nombre proveedor", "cédula proveedor", "monto_total",
+                           "n_ordenes", "n_procedimientos", "n_categorias",
+                           "tipo proveedor", "tamaño proveedor", "provincia"]].copy()
+    ofer_full.columns = ["Proveedor", "Cédula", "Monto Total (₡)", "Órdenes",
+                          "Procedimientos", "Categorías", "Tipo", "Tamaño", "Provincia"]
+    ofer_full["Monto Total (₡)"] = ofer_full["Monto Total (₡)"].apply(fmt_crc)
+    ofer_full.index = range(1, len(ofer_full) + 1)
+    render_dataframe(ofer_full, width="stretch", height=600)
+
+    csv_ofer = prov_agg.to_csv(index=False).encode("utf-8")
+    st.download_button("📥 Descargar oferentes (CSV)", csv_ofer,
+                       "oferentes_completo.csv", "text/csv")

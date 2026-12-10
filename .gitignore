@@ -1,0 +1,78 @@
+# Secrets / env
+.env
+*.env
+.streamlit/secrets.toml
+
+# Virtual environments
+.venv/
+.venv-1/
+.venv*/
+venv/
+env/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Logs
+logs/
+*.log
+
+# Pipeline raw/intermediate data (not needed by the dashboard)
+data/raw/
+data/processed/
+data/sicop_*/
+data/*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
+
+# This is a source-only snapshot. Restore runtime data separately.
+.env.*
+*.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.p7b
+*.jks
+*.keystore
+credentials.*
+secrets.*
+.vscode/
+.power-automate-copilot-devkit/
+data/
+data_backup*/
+backups/
+tmp*/
+docs/ux-assessment/layout-validation/
+*.csv
+*.tsv
+*.parquet
+*.duckdb
+*.db
+*.sqlite
+*.sqlite3
+*.wal
+*.shm
+*.zip
+*.7z
+*.tar
+*.gz
+*.xlsx
+*.xls
+*.xlsb
+*.xlsm
+*.pkl
+*.pickle
+*.feather
+*.jsonl
+*.ndjson
+*.tmp
+*.bak
+*.dump
+*.dmp

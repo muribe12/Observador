@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+*.log
+.streamlit/secrets.toml
+data/*_historical_coverage.json
